@@ -1,0 +1,520 @@
+#!/usr/bin/env python
+#   This file is part of nexdatas - Tango Server for NeXus data writer
+#
+#    Copyright (C) 2026 DESY, Jan Kotanski <jkotan@mail.desy.de>
+#
+#    nexdatas is free software: you can redistribute it and/or modify
+#    it under the terms of the GNU General Public License as published by
+#    the Free Software Foundation, either version 3 of the License, or
+#    (at your option) any later version.
+#
+#    nexdatas is distributed in the hope that it will be useful,
+#    but WITHOUT ANY WARRANTY; without even the implied warranty of
+#    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#    GNU General Public License for more details.
+#
+#    You should have received a copy of the GNU General Public License
+#    along with nexdatas.  If not, see <http://www.gnu.org/licenses/>.
+# \package test nexdatas
+# \file h5map_test.py
+# unittests for writing files from blissdata h5maps
+#
+import base64
+import os
+import shutil
+import tempfile
+import unittest
+
+import numpy as np
+from pninexus import h5cpp, nexus
+
+from nxsblisswriter.H5Map import (
+    item_type,
+    decode,
+    pth_name,
+    select_h5map,
+    item_paths,
+)
+from nxsblisswriter.NXSFile import create_nexus_file
+
+try:
+    from blissdata.exceptions import EndOfStream
+except ImportError:
+    from blissdata.redis_engine.exceptions import EndOfStream
+
+
+class FakeScan(object):
+    """ blissdata scan replacement
+    """
+
+    def __init__(self, info, streams=None, number=1):
+        self.info = info
+        self.number = number
+        self.streams = streams or {}
+
+
+class FakeData(object):
+    """ stream view replacement
+    """
+
+    def __init__(self, data):
+        self.__data = data
+
+    def get_data(self):
+        return self.__data
+
+
+class FakeCursor(object):
+    """ stream cursor replacement returning one chunk per read
+    """
+
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+
+    def read(self):
+        if not self.chunks:
+            raise EndOfStream("end")
+        return FakeData(self.chunks.pop(0))
+
+
+class FakeStream(object):
+    """ blissdata stream replacement
+    """
+
+    def __init__(self, chunks, dtype="float64", shape=(), plugin=None):
+        self.chunks = chunks
+        self.dtype = dtype
+        self.shape = shape
+        self.plugin = plugin
+
+    def cursor(self):
+        return FakeCursor(self.chunks)
+
+
+class FakeStreams(object):
+    """ log collector
+    """
+
+    def __init__(self):
+        self.messages = []
+
+    def error(self, msg, *args):
+        self.messages.append(("error", msg))
+
+    def warn(self, msg, *args):
+        self.messages.append(("warn", msg))
+
+    def info(self, msg, *args):
+        self.messages.append(("info", msg))
+
+    def debug(self, msg, *args):
+        pass
+
+
+def b64(array):
+    """ encodes an array as an inline_b64 data item
+    """
+    return {
+        "type": "inline_b64",
+        "dtype": array.dtype.str,
+        "shape": list(array.shape),
+        "value": base64.b64encode(array.tobytes()).decode(),
+    }
+
+
+def read(root, path):
+    """ reads a dataset value
+    """
+    return root.get_dataset(path).read()
+
+
+def attr(node, name):
+    """ reads an attribute value
+    """
+    value = node.attributes[name].read()
+    if isinstance(value, np.ndarray) and value.shape == (1,):
+        value = value[0]
+    return value
+
+
+class H5MapFunctionsTest(unittest.TestCase):
+
+    def test_item_type(self):
+        self.assertEqual(item_type({"type": "group"}), "group")
+        self.assertEqual(item_type({"type": "soft_link"}), "soft_link")
+        self.assertEqual(item_type(3), "dataset")
+        self.assertEqual(item_type([1, 2]), "dataset")
+        self.assertEqual(item_type({"type": "stream", "stream": "a"}),
+                         "dataset")
+        self.assertEqual(item_type({"type": "inline", "dtype": "int8",
+                                    "value": 1}), "dataset")
+
+    def test_decode(self):
+        self.assertEqual(decode(3).dtype, np.int64)
+        self.assertEqual(decode([1.5, 2]).dtype, np.float64)
+        self.assertEqual(decode(True).dtype, np.bool_)
+        self.assertEqual(str(decode("abc")), "abc")
+        val = decode({"type": "inline", "dtype": "float32",
+                      "value": ["nan", 1.0]})
+        self.assertEqual(val.dtype, np.float32)
+        self.assertTrue(np.isnan(val[0]))
+        arr = np.arange(6, dtype="<u2").reshape(2, 3)
+        self.assertTrue(np.array_equal(decode(b64(arr)), arr))
+        self.assertRaises(TypeError, decode,
+                          {"type": "stream", "stream": "a"})
+        self.assertRaises(ValueError, decode,
+                          {"type": "compound", "columns": []})
+
+    def test_pth_name(self):
+        self.assertEqual(pth_name("int64"), "int64")
+        self.assertEqual(pth_name("<u2"), "uint16")
+        self.assertEqual(pth_name("<f8"), "float64")
+        self.assertEqual(pth_name("float16"), "float32")
+        self.assertEqual(pth_name("bool"), "bool")
+        self.assertEqual(pth_name(np.array("a").dtype), "str")
+        self.assertRaises(ValueError, pth_name, "complex64")
+
+    def test_select_h5map(self):
+        h5maps = {"/data/a.nxs": {"type": "group", "attributes": {"x": 1}},
+                  "/data/b.h5": {"type": "group"}}
+        self.assertEqual(select_h5map(h5maps, ["/data/a.nxs"]),
+                         h5maps["/data/a.nxs"])
+        self.assertEqual(select_h5map(h5maps, ["/data/../data/b.h5"]),
+                         h5maps["/data/b.h5"])
+        self.assertEqual(select_h5map(h5maps, ["/data/c.nxs"]), None)
+        self.assertEqual(select_h5map({}, ["/data/a.nxs"]), None)
+        self.assertEqual(select_h5map(None, ["/data/a.nxs"]), None)
+
+    def test_item_paths(self):
+        h5map = {"type": "group", "children": {
+            "entry": {"type": "group",
+                      "attributes": {"NX_class": "NXentry"},
+                      "children": {"title": "scan", "x": {
+                          "type": "dataset", "value": 1,
+                          "attributes": {"units": "mm"}}}}}}
+        self.assertEqual(item_paths(h5map), {
+            "/", "/entry", "/entry@NX_class", "/entry/title", "/entry/x",
+            "/entry/x@units"})
+
+
+class H5MapFileTest(unittest.TestCase):
+
+    def setUp(self):
+        self.tdir = tempfile.mkdtemp()
+        self.fname = os.path.join(self.tdir, "scan.nxs")
+        self.streams = FakeStreams()
+
+    def tearDown(self):
+        shutil.rmtree(self.tdir)
+
+    def h5map(self):
+        return {
+            "type": "group",
+            "attributes": {"default": "entry"},
+            "children": {
+                "entry": {
+                    "type": "group",
+                    "attributes": {"NX_class": "NXentry"},
+                    "children": {
+                        "title": "ascan mot01 0 1 2 0.1",
+                        "counts": [1, 2, 3],
+                        "energy": {"type": "dataset", "value": 12.4,
+                                   "attributes": {"units": "keV"}},
+                        "flag": True,
+                        "short": {"type": "inline", "dtype": "int16",
+                                  "value": [1, -2]},
+                        "image": b64(np.arange(4, dtype="<i4").reshape(
+                            2, 2)),
+                        "names": ["a", "bc"],
+                        "instrument": {
+                            "type": "group",
+                            "attributes": {"NX_class": "NXinstrument"},
+                            "children": {
+                                "mot01": {
+                                    "type": "dataset",
+                                    "value": {"type": "stream",
+                                              "stream": "mot01"},
+                                    "attributes": {"units": "mm"}},
+                                "ct01": {"type": "stream",
+                                         "stream": "ct01"},
+                            },
+                        },
+                        "data": {
+                            "type": "group",
+                            "attributes": {"NX_class": "NXdata",
+                                           "signal": "ct01"},
+                            "children": {
+                                "mot01": {"type": "stream",
+                                          "stream": "mot01"},
+                                "ct01": {
+                                    "type": "soft_link",
+                                    "target_path":
+                                    "/entry/instrument/ct01"},
+                                "ext": {"type": "external_link",
+                                        "target_file": "other.h5",
+                                        "target_path": "/data"},
+                            },
+                        },
+                    },
+                },
+            },
+        }
+
+    def scan(self, h5map=None, snapshot=None, streams=None):
+        info = {"filename": self.fname,
+                "h5maps": {self.fname: h5map or self.h5map()}}
+        if snapshot is not None:
+            info["snapshot"] = snapshot
+        return FakeScan(info, streams)
+
+    def open(self):
+        fl = nexus.open_file(self.fname, h5cpp.file.AccessFlags.READONLY)
+        return fl, fl.root()
+
+    def test_static_tree(self):
+        scan = self.scan()
+        nxfl = create_nexus_file(scan, self.streams)
+        nxfl.close()
+
+        fl, root = self.open()
+        try:
+            self.assertEqual(attr(root, "default"), "entry")
+            entry = root.get_group("entry")
+            self.assertEqual(attr(entry, "NX_class"), "NXentry")
+            self.assertEqual(read(root, "/entry/title")[0],
+                             "ascan mot01 0 1 2 0.1")
+            self.assertEqual(list(read(root, "/entry/counts")), [1, 2, 3])
+            energy = root.get_dataset("/entry/energy")
+            self.assertAlmostEqual(energy.read()[0], 12.4)
+            self.assertEqual(attr(energy, "units"), "keV")
+            self.assertEqual(bool(read(root, "/entry/flag")[0]), True)
+            short = root.get_dataset("/entry/short")
+            self.assertEqual(list(short.read()), [1, -2])
+            self.assertEqual(short.datatype.size, 2)
+            self.assertEqual(read(root, "/entry/image").tolist(),
+                             [[0, 1], [2, 3]])
+            self.assertEqual(list(read(root, "/entry/names")),
+                             ["a", "bc"])
+            data = entry.get_group("data")
+            self.assertEqual(attr(data, "signal"), "ct01")
+            self.assertEqual(str(data.links["ct01"].type()), "SOFT")
+            self.assertEqual(str(data.links["ext"].type()), "EXTERNAL")
+            # stream datasets are created by prepareChannels
+            self.assertFalse(
+                entry.get_group("instrument").has_dataset("mot01"))
+        finally:
+            root.close()
+            fl.close()
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+
+    def test_stream_datasets(self):
+        streams = {
+            "mot01": FakeStream([np.array([0.0, 0.5]), np.array([1.0])]),
+            "ct01": FakeStream([np.array([[1, 2], [3, 4]]),
+                                np.array([[5, 6]])],
+                               dtype="int32", shape=(2,)),
+        }
+        scan = self.scan(streams=streams)
+        nxfl = create_nexus_file(scan, self.streams)
+        nxfl.prepareChannels()
+        self.assertEqual(sorted(ch["label"] for ch in nxfl.channels),
+                         ["ct01", "mot01"])
+        with self.assertRaises(EndOfStream):
+            for _ in range(5):
+                nxfl._NXSFile__last_write_time = 0
+                nxfl.write_scan_points()
+        nxfl.write_final_snapshot()
+        nxfl.close()
+
+        fl, root = self.open()
+        try:
+            mot = root.get_dataset("/entry/instrument/mot01")
+            self.assertEqual(list(mot.read()), [0.0, 0.5, 1.0])
+            self.assertEqual(attr(mot, "units"), "mm")
+            self.assertEqual(read(root, "/entry/instrument/ct01").tolist(),
+                             [[1, 2], [3, 4], [5, 6]])
+            # the second location of a stream is a soft link
+            data = root.get_group("/entry/data")
+            self.assertEqual(str(data.links["mot01"].type()), "SOFT")
+            self.assertEqual(list(read(root, "/entry/data/mot01")),
+                             [0.0, 0.5, 1.0])
+            self.assertEqual(list(read(root, "/entry/data/ct01")[:, 0]),
+                             [1, 3, 5])
+        finally:
+            root.close()
+            fl.close()
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+
+    def test_missing_and_skipped_streams(self):
+        streams = {"mot01": FakeStream([np.array([1.0])])}
+        scan = self.scan(streams=streams)
+        scan.info["datadesc"] = {
+            "mot01": {"label": "mot01", "name": "mot01",
+                      "stream": "sardana_ref"}}
+        nxfl = create_nexus_file(scan, self.streams)
+        nxfl.prepareChannels()
+        # mot01 is a stream reference and ct01 has no stream
+        self.assertEqual(nxfl.channels, ())
+        nxfl.close()
+        self.assertTrue(any("no stream ct01" in m[1]
+                            for m in self.streams.messages))
+
+    def test_final_update(self):
+        scan = self.scan()
+        nxfl = create_nexus_file(scan, self.streams)
+        h5map = self.h5map()
+        entry = h5map["children"]["entry"]
+        children = entry["children"]
+        children["end_time"] = "2026-11-28T10:00:00"
+        children["title"] = "changed"
+        entry["attributes"]["default"] = "data"
+        del children["counts"]
+        children["instrument"]["children"]["late"] = {
+            "type": "stream", "stream": "late"}
+        scan.info["h5maps"] = {self.fname: h5map}
+        nxfl.write_final_snapshot()
+        nxfl.close()
+
+        fl, root = self.open()
+        try:
+            self.assertEqual(read(root, "/entry/end_time")[0],
+                             "2026-11-28T10:00:00")
+            self.assertEqual(read(root, "/entry/title")[0], "changed")
+            self.assertEqual(attr(root.get_group("entry"), "default"),
+                             "data")
+            # removed items are kept
+            self.assertEqual(list(read(root, "/entry/counts")), [1, 2, 3])
+            self.assertFalse(
+                root.get_group("/entry/instrument").links.exists("late"))
+        finally:
+            root.close()
+            fl.close()
+        self.assertTrue(any("late" in m[1] and m[0] == "warn"
+                            for m in self.streams.messages))
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+
+    def test_snapshot_items(self):
+        snapshot = {
+            "default_path": {"value": 1, "dtype": "int64",
+                             "strategy": "INIT"},
+            "title": {"value": "snapshot title", "dtype": "string",
+                      "strategy": "INIT",
+                      "nexus_path": "/entry:NXentry/title"},
+            "sample": {"value": "water", "dtype": "string",
+                       "strategy": "INIT",
+                       "nexus_path": "/entry:NXentry/sample:NXsample/name"},
+            "end": {"value": 2.5, "dtype": "float64",
+                    "strategy": "FINAL",
+                    "nexus_path": "/entry:NXentry/end_value"},
+        }
+        scan = self.scan(snapshot=snapshot)
+        nxfl = create_nexus_file(scan, self.streams)
+        nxfl.write_init_snapshot()
+        nxfl.write_final_snapshot()
+        nxfl.close()
+
+        fl, root = self.open()
+        try:
+            # the h5map provides the title
+            self.assertEqual(read(root, "/entry/title")[0],
+                             "ascan mot01 0 1 2 0.1")
+            self.assertEqual(read(root, "/entry/sample/name")[0], "water")
+            self.assertAlmostEqual(read(root, "/entry/end_value")[0], 2.5)
+            # no default nexus path layout
+            self.assertFalse(root.has_group("scan"))
+        finally:
+            root.close()
+            fl.close()
+
+    def test_xml_precedence(self):
+        xml = '<definition><group type="NXentry" name="xmlentry"/>' \
+            '</definition>'
+        scan = self.scan(snapshot={
+            "nxsdatawriter_xmlsettings": {"value": xml}})
+        nxfl = create_nexus_file(scan, self.streams)
+        nxfl.close()
+
+        fl, root = self.open()
+        try:
+            self.assertTrue(root.has_group("xmlentry"))
+            self.assertFalse(root.has_group("entry"))
+        finally:
+            root.close()
+            fl.close()
+
+    def test_no_h5map_of_file(self):
+        scan = FakeScan({"filename": self.fname, "snapshot": {},
+                         "h5maps": {"/other/file.h5": self.h5map()}})
+        nxfl = create_nexus_file(scan, self.streams)
+        nxfl.close()
+        fl, root = self.open()
+        try:
+            self.assertFalse(root.has_group("entry"))
+        finally:
+            root.close()
+            fl.close()
+        self.assertTrue(any("no h5map" in m[1]
+                            for m in self.streams.messages))
+
+    def test_append_mode(self):
+        scan = self.scan()
+        create_nexus_file(scan, self.streams).close()
+        h5map = self.h5map()
+        h5map["children"]["entry2"] = {
+            "type": "group", "attributes": {"NX_class": "NXentry"},
+            "children": {"title": "second"}}
+        scan.info["h5maps"] = {self.fname: h5map}
+        create_nexus_file(scan, self.streams).close()
+        fl, root = self.open()
+        try:
+            self.assertEqual(read(root, "/entry2/title")[0], "second")
+            self.assertEqual(read(root, "/entry/title")[0],
+                             "ascan mot01 0 1 2 0.1")
+        finally:
+            root.close()
+            fl.close()
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+
+    def test_virtual_dataset(self):
+        src = os.path.join(self.tdir, "src.h5")
+        sfl = nexus.create_file(src, h5cpp.file.AccessFlags.TRUNCATE)
+        sroot = sfl.root()
+        ds = h5cpp.node.Dataset(
+            sroot, h5cpp.Path("data"), h5cpp.datatype.kInt64,
+            h5cpp.dataspace.Simple((4,)))
+        ds.write(np.array([10, 11, 12, 13], dtype="int64"))
+        sroot.close()
+        sfl.close()
+
+        h5map = {"type": "group", "children": {"vds": {
+            "type": "virtual_dataset",
+            "dtype": "<i8",
+            "shape": [2],
+            "attributes": {"units": "counts"},
+            "virtual_sources": [{
+                "vspace": {"start": [0], "count": [2]},
+                "src_file": src,
+                "src_dataset": "/data",
+                "src_space": {"start": [1], "count": [2]},
+            }],
+        }}}
+        scan = self.scan(h5map=h5map)
+        create_nexus_file(scan, self.streams).close()
+        fl, root = self.open()
+        try:
+            vds = root.get_dataset("/vds")
+            self.assertEqual(list(vds.read()), [11, 12])
+            self.assertEqual(attr(vds, "units"), "counts")
+        finally:
+            root.close()
+            fl.close()
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+
+
+if __name__ == '__main__':
+    unittest.main()
