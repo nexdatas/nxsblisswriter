@@ -1,3 +1,7 @@
+2026-XX-YY Jan Kotanski <jankotan@gmail.com>
+	* write the file structure from blissdata h5maps when the XML configuration is missing
+	* tagged as v0.18.X
+
 2026-11-27 Jan Kotanski <jankotan@gmail.com>
 	* add support for xml links with datasources (#70)
 	* cure __vmaps__ according to the vds shape, e.g. for stopped scans (#65)

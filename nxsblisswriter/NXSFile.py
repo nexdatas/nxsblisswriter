@@ -37,6 +37,8 @@ try:
     from blissdata.exceptions import EndOfStream
 except ImportError:
     from blissdata.redis_engine.exceptions import EndOfStream
+
+from .H5Map import H5MapWriter, select_h5map
 # from blissdata.exceptions import NoScanAvailable
 
 
@@ -212,14 +214,24 @@ class NXSFile:
         #: (:obj:`list` <:obj:`dict`>) links with datasources, i.e. links
         #:     with targets provided by datasources
         self.__dslinks = []
+        #: (:class:`nxsblisswriter.H5Map.H5MapWriter`) writer of the h5map
+        #:     of the file used without the XML configuration
+        self.__h5map = None
+        #: (:obj:`list` <:obj:`dict`>) channels of the h5map stream datasets
+        self.__h5map_channels = []
 
     @functools.cached_property
     def channels(self):
         """ returns a list of channels with description
 
+        Without the XML configuration, they are the streams of
+        the h5map stream datasets.
+
         :returns: list of channels descriptions
         :rtype: :obj:`list` <:obj: `dict` >
         """
+        if self.__h5map is not None:
+            return tuple(self.__h5map_channels)
         return tuple(ch for ch in self.__scan.info["datadesc"].values())
 
     @functools.cached_property
@@ -241,12 +253,7 @@ class NXSFile:
         if "snapshot" in si:
             snapshot = si["snapshot"]
         xmls = None
-        try:
-            xmlc = snapshot["nxsdatawriter_xmlsettings"]["value"]
-        except Exception as e:
-            self._streams.error(
-                "NXSFile::create_file_structure( )- %s" % (str(e)))
-            xmlc = None
+        xmlc = self.xml_configuration(snapshot)
         if xmlc:
             xmlc1 = xmlc.replace('"NX_DATE_TIME"', '"NX_CHAR"')
             xmlc2 = xmlc1.replace('index="1"', 'index="0"').replace(
@@ -267,6 +274,8 @@ class NXSFile:
         root = self.__mfile.root()
         if xmls:
             nexus.create_from_string(root, xmls)
+        else:
+            self.write_h5map(root)
 
     def open_file_structure(self):
         """ open an existing nexus file in append mode
@@ -278,6 +287,101 @@ class NXSFile:
         filename = str(self.__fpath.absolute())
         self.__mfile = nexus.open_file(
             filename, h5cpp.file.AccessFlags.READWRITE)
+        if not self.xml_configuration(self.__scan.info.get("snapshot")):
+            self.write_h5map(self.__mfile.root())
+
+    @classmethod
+    def xml_configuration(cls, snapshot):
+        """ provides the XML configuration of NXSDataWriter
+
+        :param snapshot: scan snapshot
+        :type snapshot: :obj:`dict` <:obj:`str`, `any`>
+        :returns: XML configuration or None
+        :rtype: :obj:`str`
+        """
+        try:
+            return snapshot["nxsdatawriter_xmlsettings"]["value"] or None
+        except Exception:
+            return None
+
+    def find_h5map(self):
+        """ provides the h5map of the file from the scan info
+
+        :returns: root group of the h5map or None
+        :rtype: :obj:`dict` <:obj:`str`, `any`>
+        """
+        si = self.__scan.info
+        return select_h5map(
+            si.get("h5maps"),
+            [str(self.__fpath), si.get("filename")])
+
+    def write_h5map(self, root):
+        """ writes the file structure from the h5map of the scan
+
+        It is used when the scan has no XML configuration.
+
+        :param root: nexus root group
+        :type root: :class:`pninexus.h5cpp.node.Group`
+        :returns: if the h5map was written
+        :rtype: :obj:`bool`
+        """
+        h5map = self.find_h5map()
+        if h5map is None:
+            self._streams.error(
+                "NXSFile::create_file_structure() - "
+                "no XML configuration and no h5map of %s" % self.__fpath)
+            return False
+        writer = H5MapWriter(self, h5map)
+        try:
+            writer.write(root)
+        except Exception as e:
+            self._streams.error(
+                "NXSFile::write_h5map() - %s" % str(e))
+            return False
+        self.__h5map = writer
+        self._streams.info(
+            "NXSFile::write_h5map() - h5map of %s written" % self.__fpath)
+        return True
+
+    def update_h5map(self):
+        """ writes items added to the h5map until the end of the scan,
+        e.g. FINAL fields
+        """
+        if self.__h5map is None or self.__mfile is None:
+            return
+        h5map = self.find_h5map()
+        if h5map is None:
+            return
+        try:
+            self.__h5map.update(self.__mfile.root(), h5map)
+        except Exception as e:
+            self._streams.error(
+                "NXSFile::update_h5map() - %s" % str(e))
+
+    def skip_snapshot_item(self, item):
+        """ checks if a snapshot item is provided by the h5map
+
+        Snapshot items without a nexus path, or with a path of
+        the h5map, are skipped when the h5map is used.
+
+        :param item: snapshot item
+        :type item: :obj:`dict` <:obj:`str`, `any`>
+        :returns: if the item should be skipped
+        :rtype: :obj:`bool`
+        """
+        if self.__h5map is None:
+            return False
+        nxpath = item.get("nexus_path") if isinstance(item, dict) else None
+        if not nxpath:
+            return True
+        attr = None
+        if "@" in nxpath:
+            nxpath, attr = nxpath.split("@", 1)
+        h5path = "/" + "/".join(
+            nd.split(":")[0] for nd in nxpath.split("/") if nd)
+        if attr:
+            h5path = "%s@%s" % (h5path, attr)
+        return h5path in self.__h5map.paths
 
     def write_init_snapshot(self):
         """ write init data
@@ -295,6 +399,8 @@ class NXSFile:
                 if "strategy" in item:
                     strategy = item["strategy"]
                 if not strategy or strategy in ["INIT"]:
+                    if self.skip_snapshot_item(item):
+                        continue
                     try:
                         # print("WRITE", ds, strategy)
                         self.write_snapshot_item(
@@ -313,6 +419,8 @@ class NXSFile:
     def prepareChannels(self):
         """ prepare cursors
         """
+        if self.__h5map is not None:
+            return self.prepare_h5map_channels()
         self.__cursors = {}
         self.__nxfields = {}
         #         for key, stream in self.__scan.streams.items():
@@ -365,6 +473,89 @@ class NXSFile:
                             "NXSFile::prepareChannels() - %s" % (str(e)))
                         raise
                 self.add_attributes(dataset, ch)
+
+    def prepare_h5map_channels(self):
+        """ prepares cursors and datasets of the h5map stream datasets
+
+        A stream with more locations in the h5map is written into
+        its first location, the others are soft links to it.
+        """
+        self.__cursors = {}
+        self.__nxfields = {}
+        self.__lbnames = {}
+        self.__h5map_channels = []
+        skipped = set()
+        for ch in (self.__scan.info.get("datadesc") or {}).values():
+            if "stream" in ch and ch["stream"] not in ["stream"]:
+                skipped.add(ch.get("label"))
+                skipped.add(ch.get("name"))
+        root = self.__mfile.root()
+        first = {}
+        for path, key, attrs in self.__h5map.streams:
+            lnxpath = [nd for nd in path.split("/") if nd]
+            h5path = "/" + "/".join(lnxpath)
+            try:
+                if key in first:
+                    self.create_soft_link(root, lnxpath, first[key])
+                    continue
+                if key in skipped:
+                    self._streams.info(
+                        "NXSFile::prepare_h5map_channels() - "
+                        "SKIP %s" % key)
+                    continue
+                if key not in self.__scan.streams:
+                    self._streams.warn(
+                        "NXSFile::prepare_h5map_channels() - "
+                        "no stream %s of %s" % (key, h5path))
+                    continue
+                stream = self.__scan.streams[key]
+                first[key] = h5path
+                dtype = str(stream.dtype)
+                if dtype == "string":
+                    dtype = "str"
+                if getattr(stream, "plugin", None) in self.__vds_plugins:
+                    self.__vds[key] = {
+                        "nxpath": lnxpath, "dtype": dtype, "h5map": attrs}
+                    continue
+                shape = [0] + list(stream.shape)
+                chunk = [1] + list(stream.shape)
+                try:
+                    dataset = root.get_dataset(h5path)
+                except Exception:
+                    dataset = self.create_groupfield(
+                        root, lnxpath, dtype, value=None,
+                        shape=shape, chunk=chunk)
+                self.__cursors[key] = stream.cursor()
+                self.__nxfields[h5path] = dataset
+                self.__lbnames[key] = [h5path]
+                self.__h5map_channels.append({"label": key, "name": key})
+                self.__h5map.write_attributes(
+                    dataset, {"type": "dataset", "attributes": attrs})
+            except Exception as e:
+                self._streams.error(
+                    "NXSFile::prepare_h5map_channels() - %s %s: %s"
+                    % (key, h5path, str(e)))
+
+    def create_soft_link(self, root, lnxpath, target):
+        """ creates a soft link and its parent groups
+
+        :param root: nexus root group
+        :type root: :class:`pninexus.h5cpp.node.Group`
+        :param lnxpath: link path list
+        :type lnxpath: :obj:`list` <:obj:`str`>
+        :param target: link target
+        :type target: :obj:`str`
+        """
+        grp = root
+        for gn in lnxpath[:-1]:
+            if grp.has_group(gn):
+                grp = grp.get_group(gn)
+            else:
+                grp = h5cpp.node.Group(grp, gn)
+        if not grp.links.exists(lnxpath[-1]):
+            h5cpp.node.link(target=h5cpp.Path(target),
+                            link_base=grp,
+                            link_path=h5cpp.Path(lnxpath[-1]))
 
     def updateVDS(self):
         """ prepare cursors
@@ -495,6 +686,7 @@ class NXSFile:
     def write_final_snapshot(self):
         """ write final data
         """
+        self.update_h5map()
         root = self.__mfile.root()
         si = self.__scan.info
         snapshot = {}
@@ -508,6 +700,8 @@ class NXSFile:
                 if "strategy" in item:
                     strategy = item["strategy"]
                 if strategy in ["FINAL"]:
+                    if self.skip_snapshot_item(item):
+                        continue
                     try:
                         # print("WRITE", ds, strategy)
                         self.write_snapshot_item(
@@ -522,15 +716,18 @@ class NXSFile:
                 continue
             break
         self.create_datasource_links(["STEP", "FINAL"])
-        if "datadesc" not in si:
+        ddesc = si.get("datadesc") or {}
+        if not ddesc and self.__h5map is None:
             return
-        ddesc = si["datadesc"]
         # self._streams.info("CREATE VDS %s" % (self.__vds))
 
         for key, vl in self.__vds.items():
-            if key not in ddesc:
+            if key in ddesc:
+                desc = ddesc[key]
+            elif "h5map" in vl:
+                desc = {}
+            else:
                 continue
-            desc = ddesc[key]
             # self._streams.info("CREATE DESC %s" % (desc))
             nxpath = vl["nxpath"]
             dtype = vl["dtype"]
@@ -581,6 +778,10 @@ class NXSFile:
             self.__nxfields[key] = self.create_groupvds(
                 root, nxpath, dtype, shape, vmaps)
             self.add_attributes(self.__nxfields[key], desc)
+            if "h5map" in vl and self.__h5map is not None:
+                self.__h5map.write_attributes(
+                    self.__nxfields[key],
+                    {"type": "dataset", "attributes": vl["h5map"]})
 
     def create_field(self, grp, name, dtype,
                      value=None, shape=None, chunk=None):
