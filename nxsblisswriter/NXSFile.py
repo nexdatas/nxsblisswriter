@@ -44,6 +44,10 @@ from .H5Map import H5MapWriter, select_h5map
 
 ALLOWED_NXS_SURFIXES = {".nxs", ".h5", ".hdf5", ".nx"}
 
+#: (:obj:`bool`) pninexus creates file structures as the NeXus Data Writer
+#:     and reports skipped xml elements (python-pninexus >= 3.7)
+XML_REPORT = bool(getattr(nexus, "XML_REPORT", False))
+
 try:
     _npver = np.version.version.split(".")
     NPMAJOR = int(_npver[0])
@@ -219,6 +223,9 @@ class NXSFile:
         self.__h5map = None
         #: (:obj:`list` <:obj:`dict`>) channels of the h5map stream datasets
         self.__h5map_channels = []
+        #: (:obj:`bool`) create the file structure with the nexdatas xml
+        #:     dialect of pninexus, otherwise the xml is cured before
+        self.xml_report = XML_REPORT
 
     @functools.cached_property
     def channels(self):
@@ -252,30 +259,78 @@ class NXSFile:
         snapshot = {}
         if "snapshot" in si:
             snapshot = si["snapshot"]
-        xmls = None
         xmlc = self.xml_configuration(snapshot)
-        if xmlc:
-            xmlc1 = xmlc.replace('"NX_DATE_TIME"', '"NX_CHAR"')
-            xmlc2 = xmlc1.replace('index="1"', 'index="0"').replace(
-                'index="2"', 'index="1"').replace('index="3"', 'index="2"')
-            etroot = et.fromstring(
-                xmlc2, parser=XMLParser(collect_ids=False))
-            self.__dslinks = self.extract_datasource_links(etroot)
-            etdims = etroot.findall(".//dimensions")
-            for etdim in etdims:
-                dparent = etdim.getparent()
-                if dparent.tag in ["field", "vds"]:
-                    ddparent = dparent.getparent()
-                    ddparent.remove(dparent)
-            xmls = etree.tostring(etroot, encoding='unicode',
-                                  method='xml', pretty_print=True)
         self.__mfile = nexus.create_file(filename,
                                          h5cpp.file.AccessFlags.TRUNCATE)
         root = self.__mfile.root()
-        if xmls:
-            nexus.create_from_string(root, xmls)
+        if xmlc:
+            if self.xml_report:
+                self.create_from_xml(root, xmlc)
+            else:
+                nexus.create_from_string(root, self.cure_xml(xmlc))
         else:
             self.write_h5map(root)
+
+    def create_from_xml(self, root, xmlc):
+        """ creates the file structure from the xml configuration
+
+        pninexus creates the objects as the NeXus Data Writer and reports
+        the links with datasources, which are created by
+        :meth:`create_datasource_links`.
+
+        :param root: nexus root group
+        :type root: :class:`pninexus.h5cpp.node.Group`
+        :param xmlc: xml configuration
+        :type xmlc: :obj:`str`
+        """
+        self.__dslinks = []
+        skipped = nexus.create_from_string_with_report(
+            root, xmlc, "nexdatas")
+        for item in skipped:
+            if item.tag == "link":
+                try:
+                    link = et.fromstring(
+                        item.xml, parser=XMLParser(collect_ids=False))
+                except Exception as e:
+                    self._streams.error(
+                        "NXSFile::create_from_xml() - %s: %s"
+                        % (item.path, str(e)))
+                    continue
+                if link.find("datasource") is not None:
+                    parent = item.path.rsplit("/", 1)[0] or "/"
+                    self.__dslinks.append(
+                        self.datasource_link(link, parent))
+                    continue
+            self._streams.info(
+                "NXSFile::create_from_xml() - %s %s not created: %s"
+                % (item.tag, item.path, item.reason))
+
+    def cure_xml(self, xmlc):
+        """ adapts the xml configuration to pninexus without
+        the nexdatas xml dialect, i.e. python-pninexus < 3.7
+
+        Links with datasources and fields with dimensions are removed,
+        the latter are created with the scan data.
+
+        :param xmlc: xml configuration
+        :type xmlc: :obj:`str`
+        :returns: xml configuration for pninexus
+        :rtype: :obj:`str`
+        """
+        xmlc1 = xmlc.replace('"NX_DATE_TIME"', '"NX_CHAR"')
+        xmlc2 = xmlc1.replace('index="1"', 'index="0"').replace(
+            'index="2"', 'index="1"').replace('index="3"', 'index="2"')
+        etroot = et.fromstring(
+            xmlc2, parser=XMLParser(collect_ids=False))
+        self.__dslinks = self.extract_datasource_links(etroot)
+        etdims = etroot.findall(".//dimensions")
+        for etdim in etdims:
+            dparent = etdim.getparent()
+            if dparent.tag in ["field", "vds"]:
+                ddparent = dparent.getparent()
+                ddparent.remove(dparent)
+        return etree.tostring(etroot, encoding='unicode',
+                              method='xml', pretty_print=True)
 
     def open_file_structure(self):
         """ open an existing nexus file in append mode
@@ -453,6 +508,10 @@ class NXSFile:
                 try:
                     self.__nxfields[name] = root.get_dataset(h5path)
                     dataset = self.__nxfields[name]
+                    if not self.fit_dataset(dataset, shape):
+                        self._streams.warn(
+                            "NXSFile::prepareChannels() - %s does not fit "
+                            "the %s shape %s" % (h5path, key, shape))
                 except Exception as e:
                     if str(e).startswith("No node ["):
                         # print("S", key, shape, chunk, stream.dtype, ch)
@@ -521,6 +580,7 @@ class NXSFile:
                 chunk = [1] + list(stream.shape)
                 try:
                     dataset = root.get_dataset(h5path)
+                    self.fit_dataset(dataset, shape)
                 except Exception:
                     dataset = self.create_groupfield(
                         root, lnxpath, dtype, value=None,
@@ -1265,21 +1325,72 @@ class NXSFile:
                 names.append(parent.get("name") or
                              (parent.get("type") or "")[2:])
                 parent = parent.getparent()
-            strategy = link.find("strategy")
-            record = dsnode.find("record")
-            dsname = dsnode.get("name")
-            dslinks.append({
-                "parent": "/" + "/".join(reversed(names)),
-                "name": link.get("name"),
-                "strategy": (strategy.get("mode") if strategy is not None
-                             else None) or "INIT",
-                "datasource": dsname,
-                "record": (record.get("name") if record is not None
-                           else None) or dsname,
-                "target": link.get("target"),
-            })
+            dslinks.append(cls.datasource_link(
+                link, "/" + "/".join(reversed(names))))
             link.getparent().remove(link)
         return dslinks
+
+    @classmethod
+    def datasource_link(cls, link, parent):
+        """ describes a link with a datasource
+
+        :param link: link xml element with a datasource
+        :type link: :class:`lxml.etree._Element`
+        :param parent: hdf5 path of the link parent
+        :type parent: :obj:`str`
+        :returns: description of the link with the datasource
+        :rtype: :obj:`dict` <:obj:`str`, :obj:`str`>
+        """
+        dsnode = link.find("datasource")
+        strategy = link.find("strategy")
+        record = dsnode.find("record")
+        dsname = dsnode.get("name")
+        return {
+            "parent": parent,
+            "name": link.get("name"),
+            "strategy": (strategy.get("mode") if strategy is not None
+                         else None) or "INIT",
+            "datasource": dsname,
+            "record": (record.get("name") if record is not None
+                       else None) or dsname,
+            "target": link.get("target"),
+        }
+
+    def fit_dataset(self, dataset, shape, first=1):
+        """ extends dimensions of a dataset to a shape
+
+        Dimensions of fields created from the xml configuration can be
+        unknown, i.e. 0, before the data are known.
+
+        :param dataset: h5cpp dataset
+        :type dataset: :class:`pninexus.h5cpp.node.Dataset`
+        :param shape: required shape
+        :type shape: :obj:`list` <:obj:`int`>
+        :param first: index of the first dimension to extend
+        :type first: :obj:`int`
+        :returns: if the dataset fits the shape
+        :rtype: :obj:`bool`
+        """
+        try:
+            space = dataset.dataspace
+            if space.type != h5cpp.dataspace.Type.SIMPLE:
+                return True
+            current = list(space.current_dimensions)
+            maximum = list(space.maximum_dimensions)
+            if len(current) != len(shape):
+                return False
+            for index in range(first, len(shape)):
+                if current[index] < shape[index]:
+                    if maximum[index] != h5cpp.dataspace.UNLIMITED and \
+                            maximum[index] < shape[index]:
+                        return False
+                    dataset.extent(index, shape[index] - current[index])
+            return True
+        except Exception as e:
+            self._streams.warn(
+                "NXSFile::fit_dataset() - %s %s: %s"
+                % (dataset.link.path, shape, str(e)))
+            return False
 
     @classmethod
     def link_target(cls, root, target):
@@ -1418,7 +1529,11 @@ class NXSFile:
             try:
                 if not attr:
                     dataset = root.get_dataset(h5path)
-                    if dataset.dataspace.type != \
+                    vshape = list(np.shape(value))
+                    if vshape and not isinstance(value, str):
+                        # e.g. dimensions unknown in the xml configuration
+                        self.fit_dataset(dataset, vshape, 0)
+                    elif dataset.dataspace.type != \
                             h5cpp.dataspace.Type.SCALAR:
                         if not dataset.dataspace.size:
                             try:

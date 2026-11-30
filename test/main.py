@@ -26,6 +26,7 @@ import unittest
 import nxsblisswriter_test
 import nxsfile_test
 import h5map_test
+import xmlreport_test
 import nxswriterservice_test
 
 try:
@@ -92,6 +93,11 @@ def main():
     suite.addTests(
           unittest.defaultTestLoader.loadTestsFromModule(
               h5map_test)
+    )
+
+    suite.addTests(
+          unittest.defaultTestLoader.loadTestsFromModule(
+              xmlreport_test)
     )
 
     if PYTANGO_AVAILABLE:
