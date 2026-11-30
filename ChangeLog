@@ -1,9 +1,6 @@
-2026-XX-YY Jan Kotanski <jankotan@gmail.com>
+2026-11-30 Jan Kotanski <jankotan@gmail.com>
 	* write the file structure from blissdata h5maps when the XML configuration is missing
-	* tagged as v0.18.X
-
-2026-11-27 Jan Kotanski <jankotan@gmail.com>
-	* add support for xml links with datasources (#70)
+	* create file structures with the nexdatas xml dialect of python-pninexus >= 3.7 without curing the XML, keep the cured XML for older py	* add support for xml links with datasources (#70)
 	* cure __vmaps__ according to the vds shape, e.g. for stopped scans (#65)
 	* tagged as v0.17.0
 
