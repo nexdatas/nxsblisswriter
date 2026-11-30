@@ -4,10 +4,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>nxsblisswriter.NXSFile &#8212; nxsblisswriter 0.16.0 documentation</title>
+    <title>nxsblisswriter.NXSFile &#8212; nxsblisswriter 0.17.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="../../_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="../../_static/documentation_options.js?v=7de89ed4"></script>
+    <script src="../../_static/documentation_options.js?v=0c3dd48d"></script>
     <script src="../../_static/doctools.js?v=9bcbadda"></script>
     <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="../../genindex.html" />
@@ -34,7 +34,7 @@
         </button>
         <a class="navbar-brand" href="../../index.html">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.16</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.17</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -109,6 +109,7 @@
       <li><a class="reference external" href="../../index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="../../index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="../../index/../../v0.17.0/index.html">v0.17.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.16.0/index.html">v0.16.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.15.0/index.html">v0.15.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.14.0/index.html">v0.14.0</a></li>
@@ -160,10 +161,16 @@
     <span class="kn">from</span> <span class="nn">blissdata.exceptions</span> <span class="kn">import</span> <span class="n">EndOfStream</span>
 <span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>
     <span class="kn">from</span> <span class="nn">blissdata.redis_engine.exceptions</span> <span class="kn">import</span> <span class="n">EndOfStream</span>
+
+<span class="kn">from</span> <span class="nn">.H5Map</span> <span class="kn">import</span> <span class="n">H5MapWriter</span><span class="p">,</span> <span class="n">select_h5map</span>
 <span class="c1"># from blissdata.exceptions import NoScanAvailable</span>
 
 
 <span class="n">ALLOWED_NXS_SURFIXES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;.nxs&quot;</span><span class="p">,</span> <span class="s2">&quot;.h5&quot;</span><span class="p">,</span> <span class="s2">&quot;.hdf5&quot;</span><span class="p">,</span> <span class="s2">&quot;.nx&quot;</span><span class="p">}</span>
+
+<span class="c1">#: (:obj:`bool`) pninexus creates file structures as the NeXus Data Writer</span>
+<span class="c1">#:     and reports skipped xml elements (python-pninexus &gt;= 3.7)</span>
+<span class="n">XML_REPORT</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">nexus</span><span class="p">,</span> <span class="s2">&quot;XML_REPORT&quot;</span><span class="p">,</span> <span class="kc">False</span><span class="p">))</span>
 
 <span class="k">try</span><span class="p">:</span>
     <span class="n">_npver</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">version</span><span class="o">.</span><span class="n">version</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;.&quot;</span><span class="p">)</span>
@@ -340,6 +347,17 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">__vds</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="c1">#: (:obj:`list` &lt;:obj:`str`&gt;) vds plugins</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__vds_plugins</span> <span class="o">=</span> <span class="n">vds_plugins</span> <span class="ow">or</span> <span class="p">[</span><span class="s2">&quot;lima&quot;</span><span class="p">,</span> <span class="s2">&quot;asapo_stream&quot;</span><span class="p">]</span>
+        <span class="c1">#: (:obj:`list` &lt;:obj:`dict`&gt;) links with datasources, i.e. links</span>
+        <span class="c1">#:     with targets provided by datasources</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__dslinks</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="c1">#: (:class:`nxsblisswriter.H5Map.H5MapWriter`) writer of the h5map</span>
+        <span class="c1">#:     of the file used without the XML configuration</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="c1">#: (:obj:`list` &lt;:obj:`dict`&gt;) channels of the h5map stream datasets</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__h5map_channels</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="c1">#: (:obj:`bool`) create the file structure with the nexdatas xml</span>
+        <span class="c1">#:     dialect of pninexus, otherwise the xml is cured before</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">xml_report</span> <span class="o">=</span> <span class="n">XML_REPORT</span>
 
 <div class="viewcode-block" id="NXSFile.channels">
 <a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.channels">[docs]</a>
@@ -347,9 +365,14 @@
     <span class="k">def</span> <span class="nf">channels</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot; returns a list of channels with description</span>
 
+<span class="sd">        Without the XML configuration, they are the streams of</span>
+<span class="sd">        the h5map stream datasets.</span>
+
 <span class="sd">        :returns: list of channels descriptions</span>
 <span class="sd">        :rtype: :obj:`list` &lt;:obj: `dict` &gt;</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__h5map_channels</span><span class="p">)</span>
         <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">ch</span> <span class="k">for</span> <span class="n">ch</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">info</span><span class="p">[</span><span class="s2">&quot;datadesc&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">())</span></div>
 
 
@@ -376,32 +399,84 @@
         <span class="n">snapshot</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">if</span> <span class="s2">&quot;snapshot&quot;</span> <span class="ow">in</span> <span class="n">si</span><span class="p">:</span>
             <span class="n">snapshot</span> <span class="o">=</span> <span class="n">si</span><span class="p">[</span><span class="s2">&quot;snapshot&quot;</span><span class="p">]</span>
-        <span class="n">xmls</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">xmlc</span> <span class="o">=</span> <span class="n">snapshot</span><span class="p">[</span><span class="s2">&quot;nxsdatawriter_xmlsettings&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">]</span>
-        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
-                <span class="s2">&quot;NXSFile::create_file_structure( )- </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)))</span>
-            <span class="n">xmlc</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="k">if</span> <span class="n">xmlc</span><span class="p">:</span>
-            <span class="n">xmlc1</span> <span class="o">=</span> <span class="n">xmlc</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s1">&#39;&quot;NX_DATE_TIME&quot;&#39;</span><span class="p">,</span> <span class="s1">&#39;&quot;NX_CHAR&quot;&#39;</span><span class="p">)</span>
-            <span class="n">xmlc2</span> <span class="o">=</span> <span class="n">xmlc1</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s1">&#39;index=&quot;1&quot;&#39;</span><span class="p">,</span> <span class="s1">&#39;index=&quot;0&quot;&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span>
-                <span class="s1">&#39;index=&quot;2&quot;&#39;</span><span class="p">,</span> <span class="s1">&#39;index=&quot;1&quot;&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s1">&#39;index=&quot;3&quot;&#39;</span><span class="p">,</span> <span class="s1">&#39;index=&quot;2&quot;&#39;</span><span class="p">)</span>
-            <span class="n">etroot</span> <span class="o">=</span> <span class="n">et</span><span class="o">.</span><span class="n">fromstring</span><span class="p">(</span>
-                <span class="n">xmlc2</span><span class="p">,</span> <span class="n">parser</span><span class="o">=</span><span class="n">XMLParser</span><span class="p">(</span><span class="n">collect_ids</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
-            <span class="n">etdims</span> <span class="o">=</span> <span class="n">etroot</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="s2">&quot;.//dimensions&quot;</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">etdim</span> <span class="ow">in</span> <span class="n">etdims</span><span class="p">:</span>
-                <span class="n">dparent</span> <span class="o">=</span> <span class="n">etdim</span><span class="o">.</span><span class="n">getparent</span><span class="p">()</span>
-                <span class="k">if</span> <span class="n">dparent</span><span class="o">.</span><span class="n">tag</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;field&quot;</span><span class="p">,</span> <span class="s2">&quot;vds&quot;</span><span class="p">]:</span>
-                    <span class="n">ddparent</span> <span class="o">=</span> <span class="n">dparent</span><span class="o">.</span><span class="n">getparent</span><span class="p">()</span>
-                    <span class="n">ddparent</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">dparent</span><span class="p">)</span>
-            <span class="n">xmls</span> <span class="o">=</span> <span class="n">etree</span><span class="o">.</span><span class="n">tostring</span><span class="p">(</span><span class="n">etroot</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s1">&#39;unicode&#39;</span><span class="p">,</span>
-                                  <span class="n">method</span><span class="o">=</span><span class="s1">&#39;xml&#39;</span><span class="p">,</span> <span class="n">pretty_print</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">xmlc</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">xml_configuration</span><span class="p">(</span><span class="n">snapshot</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span> <span class="o">=</span> <span class="n">nexus</span><span class="o">.</span><span class="n">create_file</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span>
                                          <span class="n">h5cpp</span><span class="o">.</span><span class="n">file</span><span class="o">.</span><span class="n">AccessFlags</span><span class="o">.</span><span class="n">TRUNCATE</span><span class="p">)</span>
         <span class="n">root</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span><span class="o">.</span><span class="n">root</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">xmls</span><span class="p">:</span>
-            <span class="n">nexus</span><span class="o">.</span><span class="n">create_from_string</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">xmls</span><span class="p">)</span></div>
+        <span class="k">if</span> <span class="n">xmlc</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">xml_report</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">create_from_xml</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">xmlc</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">nexus</span><span class="o">.</span><span class="n">create_from_string</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cure_xml</span><span class="p">(</span><span class="n">xmlc</span><span class="p">))</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">write_h5map</span><span class="p">(</span><span class="n">root</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.create_from_xml">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_from_xml">[docs]</a>
+    <span class="k">def</span> <span class="nf">create_from_xml</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">root</span><span class="p">,</span> <span class="n">xmlc</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; creates the file structure from the xml configuration</span>
+
+<span class="sd">        pninexus creates the objects as the NeXus Data Writer and reports</span>
+<span class="sd">        the links with datasources, which are created by</span>
+<span class="sd">        :meth:`create_datasource_links`.</span>
+
+<span class="sd">        :param root: nexus root group</span>
+<span class="sd">        :type root: :class:`pninexus.h5cpp.node.Group`</span>
+<span class="sd">        :param xmlc: xml configuration</span>
+<span class="sd">        :type xmlc: :obj:`str`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__dslinks</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">skipped</span> <span class="o">=</span> <span class="n">nexus</span><span class="o">.</span><span class="n">create_from_string_with_report</span><span class="p">(</span>
+            <span class="n">root</span><span class="p">,</span> <span class="n">xmlc</span><span class="p">,</span> <span class="s2">&quot;nexdatas&quot;</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">skipped</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">item</span><span class="o">.</span><span class="n">tag</span> <span class="o">==</span> <span class="s2">&quot;link&quot;</span><span class="p">:</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">link</span> <span class="o">=</span> <span class="n">et</span><span class="o">.</span><span class="n">fromstring</span><span class="p">(</span>
+                        <span class="n">item</span><span class="o">.</span><span class="n">xml</span><span class="p">,</span> <span class="n">parser</span><span class="o">=</span><span class="n">XMLParser</span><span class="p">(</span><span class="n">collect_ids</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+                <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                        <span class="s2">&quot;NXSFile::create_from_xml() - </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">&quot;</span>
+                        <span class="o">%</span> <span class="p">(</span><span class="n">item</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)))</span>
+                    <span class="k">continue</span>
+                <span class="k">if</span> <span class="n">link</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">&quot;datasource&quot;</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">parent</span> <span class="o">=</span> <span class="n">item</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">rsplit</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">or</span> <span class="s2">&quot;/&quot;</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">__dslinks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">datasource_link</span><span class="p">(</span><span class="n">link</span><span class="p">,</span> <span class="n">parent</span><span class="p">))</span>
+                    <span class="k">continue</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                <span class="s2">&quot;NXSFile::create_from_xml() - </span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2"> not created: </span><span class="si">%s</span><span class="s2">&quot;</span>
+                <span class="o">%</span> <span class="p">(</span><span class="n">item</span><span class="o">.</span><span class="n">tag</span><span class="p">,</span> <span class="n">item</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="n">item</span><span class="o">.</span><span class="n">reason</span><span class="p">))</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.cure_xml">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.cure_xml">[docs]</a>
+    <span class="k">def</span> <span class="nf">cure_xml</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">xmlc</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; adapts the xml configuration to pninexus without</span>
+<span class="sd">        the nexdatas xml dialect, i.e. python-pninexus &lt; 3.7</span>
+
+<span class="sd">        Links with datasources and fields with dimensions are removed,</span>
+<span class="sd">        the latter are created with the scan data.</span>
+
+<span class="sd">        :param xmlc: xml configuration</span>
+<span class="sd">        :type xmlc: :obj:`str`</span>
+<span class="sd">        :returns: xml configuration for pninexus</span>
+<span class="sd">        :rtype: :obj:`str`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">xmlc1</span> <span class="o">=</span> <span class="n">xmlc</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s1">&#39;&quot;NX_DATE_TIME&quot;&#39;</span><span class="p">,</span> <span class="s1">&#39;&quot;NX_CHAR&quot;&#39;</span><span class="p">)</span>
+        <span class="n">xmlc2</span> <span class="o">=</span> <span class="n">xmlc1</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s1">&#39;index=&quot;1&quot;&#39;</span><span class="p">,</span> <span class="s1">&#39;index=&quot;0&quot;&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span>
+            <span class="s1">&#39;index=&quot;2&quot;&#39;</span><span class="p">,</span> <span class="s1">&#39;index=&quot;1&quot;&#39;</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s1">&#39;index=&quot;3&quot;&#39;</span><span class="p">,</span> <span class="s1">&#39;index=&quot;2&quot;&#39;</span><span class="p">)</span>
+        <span class="n">etroot</span> <span class="o">=</span> <span class="n">et</span><span class="o">.</span><span class="n">fromstring</span><span class="p">(</span>
+            <span class="n">xmlc2</span><span class="p">,</span> <span class="n">parser</span><span class="o">=</span><span class="n">XMLParser</span><span class="p">(</span><span class="n">collect_ids</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__dslinks</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">extract_datasource_links</span><span class="p">(</span><span class="n">etroot</span><span class="p">)</span>
+        <span class="n">etdims</span> <span class="o">=</span> <span class="n">etroot</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="s2">&quot;.//dimensions&quot;</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">etdim</span> <span class="ow">in</span> <span class="n">etdims</span><span class="p">:</span>
+            <span class="n">dparent</span> <span class="o">=</span> <span class="n">etdim</span><span class="o">.</span><span class="n">getparent</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">dparent</span><span class="o">.</span><span class="n">tag</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;field&quot;</span><span class="p">,</span> <span class="s2">&quot;vds&quot;</span><span class="p">]:</span>
+                <span class="n">ddparent</span> <span class="o">=</span> <span class="n">dparent</span><span class="o">.</span><span class="n">getparent</span><span class="p">()</span>
+                <span class="n">ddparent</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">dparent</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">etree</span><span class="o">.</span><span class="n">tostring</span><span class="p">(</span><span class="n">etroot</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s1">&#39;unicode&#39;</span><span class="p">,</span>
+                              <span class="n">method</span><span class="o">=</span><span class="s1">&#39;xml&#39;</span><span class="p">,</span> <span class="n">pretty_print</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="NXSFile.open_file_structure">
@@ -415,7 +490,117 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">filename</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__fpath</span><span class="o">.</span><span class="n">absolute</span><span class="p">())</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span> <span class="o">=</span> <span class="n">nexus</span><span class="o">.</span><span class="n">open_file</span><span class="p">(</span>
-            <span class="n">filename</span><span class="p">,</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">file</span><span class="o">.</span><span class="n">AccessFlags</span><span class="o">.</span><span class="n">READWRITE</span><span class="p">)</span></div>
+            <span class="n">filename</span><span class="p">,</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">file</span><span class="o">.</span><span class="n">AccessFlags</span><span class="o">.</span><span class="n">READWRITE</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">xml_configuration</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;snapshot&quot;</span><span class="p">)):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">write_h5map</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span><span class="o">.</span><span class="n">root</span><span class="p">())</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.xml_configuration">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.xml_configuration">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span> <span class="nf">xml_configuration</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">snapshot</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; provides the XML configuration of NXSDataWriter</span>
+
+<span class="sd">        :param snapshot: scan snapshot</span>
+<span class="sd">        :type snapshot: :obj:`dict` &lt;:obj:`str`, `any`&gt;</span>
+<span class="sd">        :returns: XML configuration or None</span>
+<span class="sd">        :rtype: :obj:`str`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">snapshot</span><span class="p">[</span><span class="s2">&quot;nxsdatawriter_xmlsettings&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">]</span> <span class="ow">or</span> <span class="kc">None</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.find_h5map">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.find_h5map">[docs]</a>
+    <span class="k">def</span> <span class="nf">find_h5map</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; provides the h5map of the file from the scan info</span>
+
+<span class="sd">        :returns: root group of the h5map or None</span>
+<span class="sd">        :rtype: :obj:`dict` &lt;:obj:`str`, `any`&gt;</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">si</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">info</span>
+        <span class="k">return</span> <span class="n">select_h5map</span><span class="p">(</span>
+            <span class="n">si</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;h5maps&quot;</span><span class="p">),</span>
+            <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__fpath</span><span class="p">),</span> <span class="n">si</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;filename&quot;</span><span class="p">)])</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.write_h5map">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.write_h5map">[docs]</a>
+    <span class="k">def</span> <span class="nf">write_h5map</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">root</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; writes the file structure from the h5map of the scan</span>
+
+<span class="sd">        It is used when the scan has no XML configuration.</span>
+
+<span class="sd">        :param root: nexus root group</span>
+<span class="sd">        :type root: :class:`pninexus.h5cpp.node.Group`</span>
+<span class="sd">        :returns: if the h5map was written</span>
+<span class="sd">        :rtype: :obj:`bool`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">h5map</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">find_h5map</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">h5map</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                <span class="s2">&quot;NXSFile::create_file_structure() - &quot;</span>
+                <span class="s2">&quot;no XML configuration and no h5map of </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">__fpath</span><span class="p">)</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">writer</span> <span class="o">=</span> <span class="n">H5MapWriter</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">h5map</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">writer</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">root</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                <span class="s2">&quot;NXSFile::write_h5map() - </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="o">=</span> <span class="n">writer</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+            <span class="s2">&quot;NXSFile::write_h5map() - h5map of </span><span class="si">%s</span><span class="s2"> written&quot;</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">__fpath</span><span class="p">)</span>
+        <span class="k">return</span> <span class="kc">True</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.update_h5map">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.update_h5map">[docs]</a>
+    <span class="k">def</span> <span class="nf">update_h5map</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; writes items added to the h5map until the end of the scan,</span>
+<span class="sd">        e.g. FINAL fields</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">h5map</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">find_h5map</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">h5map</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span><span class="o">.</span><span class="n">root</span><span class="p">(),</span> <span class="n">h5map</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                <span class="s2">&quot;NXSFile::update_h5map() - </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.skip_snapshot_item">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.skip_snapshot_item">[docs]</a>
+    <span class="k">def</span> <span class="nf">skip_snapshot_item</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">item</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; checks if a snapshot item is provided by the h5map</span>
+
+<span class="sd">        Snapshot items without a nexus path, or with a path of</span>
+<span class="sd">        the h5map, are skipped when the h5map is used.</span>
+
+<span class="sd">        :param item: snapshot item</span>
+<span class="sd">        :type item: :obj:`dict` &lt;:obj:`str`, `any`&gt;</span>
+<span class="sd">        :returns: if the item should be skipped</span>
+<span class="sd">        :rtype: :obj:`bool`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">nxpath</span> <span class="o">=</span> <span class="n">item</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;nexus_path&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">nxpath</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">True</span>
+        <span class="n">attr</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="s2">&quot;@&quot;</span> <span class="ow">in</span> <span class="n">nxpath</span><span class="p">:</span>
+            <span class="n">nxpath</span><span class="p">,</span> <span class="n">attr</span> <span class="o">=</span> <span class="n">nxpath</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;@&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="n">h5path</span> <span class="o">=</span> <span class="s2">&quot;/&quot;</span> <span class="o">+</span> <span class="s2">&quot;/&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span>
+            <span class="n">nd</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;:&quot;</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">nd</span> <span class="ow">in</span> <span class="n">nxpath</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">nd</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">attr</span><span class="p">:</span>
+            <span class="n">h5path</span> <span class="o">=</span> <span class="s2">&quot;</span><span class="si">%s</span><span class="s2">@</span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="p">(</span><span class="n">h5path</span><span class="p">,</span> <span class="n">attr</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">h5path</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span><span class="o">.</span><span class="n">paths</span></div>
 
 
 <div class="viewcode-block" id="NXSFile.write_init_snapshot">
@@ -436,6 +621,8 @@
                 <span class="k">if</span> <span class="s2">&quot;strategy&quot;</span> <span class="ow">in</span> <span class="n">item</span><span class="p">:</span>
                     <span class="n">strategy</span> <span class="o">=</span> <span class="n">item</span><span class="p">[</span><span class="s2">&quot;strategy&quot;</span><span class="p">]</span>
                 <span class="k">if</span> <span class="ow">not</span> <span class="n">strategy</span> <span class="ow">or</span> <span class="n">strategy</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;INIT&quot;</span><span class="p">]:</span>
+                    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">skip_snapshot_item</span><span class="p">(</span><span class="n">item</span><span class="p">):</span>
+                        <span class="k">continue</span>
                     <span class="k">try</span><span class="p">:</span>
                         <span class="c1"># print(&quot;WRITE&quot;, ds, strategy)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">write_snapshot_item</span><span class="p">(</span>
@@ -448,7 +635,8 @@
                         <span class="k">break</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">continue</span>
-            <span class="k">break</span></div>
+            <span class="k">break</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">create_datasource_links</span><span class="p">([</span><span class="s2">&quot;INIT&quot;</span><span class="p">])</span></div>
 
 
 <div class="viewcode-block" id="NXSFile.prepareChannels">
@@ -456,6 +644,8 @@
     <span class="k">def</span> <span class="nf">prepareChannels</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot; prepare cursors</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">prepare_h5map_channels</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__cursors</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="c1">#         for key, stream in self.__scan.streams.items():</span>
@@ -488,6 +678,10 @@
                 <span class="k">try</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">get_dataset</span><span class="p">(</span><span class="n">h5path</span><span class="p">)</span>
                     <span class="n">dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
+                    <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">fit_dataset</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">shape</span><span class="p">):</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                            <span class="s2">&quot;NXSFile::prepareChannels() - </span><span class="si">%s</span><span class="s2"> does not fit &quot;</span>
+                            <span class="s2">&quot;the </span><span class="si">%s</span><span class="s2"> shape </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="p">(</span><span class="n">h5path</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">shape</span><span class="p">))</span>
                 <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                     <span class="k">if</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">&quot;No node [&quot;</span><span class="p">):</span>
                         <span class="c1"># print(&quot;S&quot;, key, shape, chunk, stream.dtype, ch)</span>
@@ -508,6 +702,96 @@
                             <span class="s2">&quot;NXSFile::prepareChannels() - </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)))</span>
                         <span class="k">raise</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">add_attributes</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ch</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.prepare_h5map_channels">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.prepare_h5map_channels">[docs]</a>
+    <span class="k">def</span> <span class="nf">prepare_h5map_channels</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; prepares cursors and datasets of the h5map stream datasets</span>
+
+<span class="sd">        A stream with more locations in the h5map is written into</span>
+<span class="sd">        its first location, the others are soft links to it.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__cursors</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__lbnames</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__h5map_channels</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">skipped</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="k">for</span> <span class="n">ch</span> <span class="ow">in</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;datadesc&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
+            <span class="k">if</span> <span class="s2">&quot;stream&quot;</span> <span class="ow">in</span> <span class="n">ch</span> <span class="ow">and</span> <span class="n">ch</span><span class="p">[</span><span class="s2">&quot;stream&quot;</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;stream&quot;</span><span class="p">]:</span>
+                <span class="n">skipped</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">ch</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;label&quot;</span><span class="p">))</span>
+                <span class="n">skipped</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">ch</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;name&quot;</span><span class="p">))</span>
+        <span class="n">root</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span><span class="o">.</span><span class="n">root</span><span class="p">()</span>
+        <span class="n">first</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">path</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">attrs</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span><span class="o">.</span><span class="n">streams</span><span class="p">:</span>
+            <span class="n">lnxpath</span> <span class="o">=</span> <span class="p">[</span><span class="n">nd</span> <span class="k">for</span> <span class="n">nd</span> <span class="ow">in</span> <span class="n">path</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">nd</span><span class="p">]</span>
+            <span class="n">h5path</span> <span class="o">=</span> <span class="s2">&quot;/&quot;</span> <span class="o">+</span> <span class="s2">&quot;/&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">lnxpath</span><span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">first</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">create_soft_link</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">lnxpath</span><span class="p">,</span> <span class="n">first</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
+                    <span class="k">continue</span>
+                <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">skipped</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                        <span class="s2">&quot;NXSFile::prepare_h5map_channels() - &quot;</span>
+                        <span class="s2">&quot;SKIP </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="n">key</span><span class="p">)</span>
+                    <span class="k">continue</span>
+                <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">streams</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                        <span class="s2">&quot;NXSFile::prepare_h5map_channels() - &quot;</span>
+                        <span class="s2">&quot;no stream </span><span class="si">%s</span><span class="s2"> of </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">h5path</span><span class="p">))</span>
+                    <span class="k">continue</span>
+                <span class="n">stream</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">streams</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+                <span class="n">first</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">h5path</span>
+                <span class="n">dtype</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">dtype</span> <span class="o">==</span> <span class="s2">&quot;string&quot;</span><span class="p">:</span>
+                    <span class="n">dtype</span> <span class="o">=</span> <span class="s2">&quot;str&quot;</span>
+                <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">stream</span><span class="p">,</span> <span class="s2">&quot;plugin&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__vds_plugins</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">__vds</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+                        <span class="s2">&quot;nxpath&quot;</span><span class="p">:</span> <span class="n">lnxpath</span><span class="p">,</span> <span class="s2">&quot;dtype&quot;</span><span class="p">:</span> <span class="n">dtype</span><span class="p">,</span> <span class="s2">&quot;h5map&quot;</span><span class="p">:</span> <span class="n">attrs</span><span class="p">}</span>
+                    <span class="k">continue</span>
+                <span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+                <span class="n">chunk</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">dataset</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">get_dataset</span><span class="p">(</span><span class="n">h5path</span><span class="p">)</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">fit_dataset</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">shape</span><span class="p">)</span>
+                <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                    <span class="n">dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">create_groupfield</span><span class="p">(</span>
+                        <span class="n">root</span><span class="p">,</span> <span class="n">lnxpath</span><span class="p">,</span> <span class="n">dtype</span><span class="p">,</span> <span class="n">value</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                        <span class="n">shape</span><span class="o">=</span><span class="n">shape</span><span class="p">,</span> <span class="n">chunk</span><span class="o">=</span><span class="n">chunk</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__cursors</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">stream</span><span class="o">.</span><span class="n">cursor</span><span class="p">()</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="p">[</span><span class="n">h5path</span><span class="p">]</span> <span class="o">=</span> <span class="n">dataset</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__lbnames</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">h5path</span><span class="p">]</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__h5map_channels</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">&quot;label&quot;</span><span class="p">:</span> <span class="n">key</span><span class="p">,</span> <span class="s2">&quot;name&quot;</span><span class="p">:</span> <span class="n">key</span><span class="p">})</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span><span class="o">.</span><span class="n">write_attributes</span><span class="p">(</span>
+                    <span class="n">dataset</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;type&quot;</span><span class="p">:</span> <span class="s2">&quot;dataset&quot;</span><span class="p">,</span> <span class="s2">&quot;attributes&quot;</span><span class="p">:</span> <span class="n">attrs</span><span class="p">})</span>
+            <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                    <span class="s2">&quot;NXSFile::prepare_h5map_channels() - </span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">&quot;</span>
+                    <span class="o">%</span> <span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">h5path</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)))</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.create_soft_link">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_soft_link">[docs]</a>
+    <span class="k">def</span> <span class="nf">create_soft_link</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">root</span><span class="p">,</span> <span class="n">lnxpath</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; creates a soft link and its parent groups</span>
+
+<span class="sd">        :param root: nexus root group</span>
+<span class="sd">        :type root: :class:`pninexus.h5cpp.node.Group`</span>
+<span class="sd">        :param lnxpath: link path list</span>
+<span class="sd">        :type lnxpath: :obj:`list` &lt;:obj:`str`&gt;</span>
+<span class="sd">        :param target: link target</span>
+<span class="sd">        :type target: :obj:`str`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">grp</span> <span class="o">=</span> <span class="n">root</span>
+        <span class="k">for</span> <span class="n">gn</span> <span class="ow">in</span> <span class="n">lnxpath</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]:</span>
+            <span class="k">if</span> <span class="n">grp</span><span class="o">.</span><span class="n">has_group</span><span class="p">(</span><span class="n">gn</span><span class="p">):</span>
+                <span class="n">grp</span> <span class="o">=</span> <span class="n">grp</span><span class="o">.</span><span class="n">get_group</span><span class="p">(</span><span class="n">gn</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">grp</span> <span class="o">=</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">Group</span><span class="p">(</span><span class="n">grp</span><span class="p">,</span> <span class="n">gn</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">grp</span><span class="o">.</span><span class="n">links</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">lnxpath</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]):</span>
+            <span class="n">h5cpp</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">link</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">target</span><span class="p">),</span>
+                            <span class="n">link_base</span><span class="o">=</span><span class="n">grp</span><span class="p">,</span>
+                            <span class="n">link_path</span><span class="o">=</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">lnxpath</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]))</span></div>
 
 
 <div class="viewcode-block" id="NXSFile.updateVDS">
@@ -650,6 +934,7 @@
     <span class="k">def</span> <span class="nf">write_final_snapshot</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot; write final data</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">update_h5map</span><span class="p">()</span>
         <span class="n">root</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span><span class="o">.</span><span class="n">root</span><span class="p">()</span>
         <span class="n">si</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">info</span>
         <span class="n">snapshot</span> <span class="o">=</span> <span class="p">{}</span>
@@ -663,6 +948,8 @@
                 <span class="k">if</span> <span class="s2">&quot;strategy&quot;</span> <span class="ow">in</span> <span class="n">item</span><span class="p">:</span>
                     <span class="n">strategy</span> <span class="o">=</span> <span class="n">item</span><span class="p">[</span><span class="s2">&quot;strategy&quot;</span><span class="p">]</span>
                 <span class="k">if</span> <span class="n">strategy</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;FINAL&quot;</span><span class="p">]:</span>
+                    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">skip_snapshot_item</span><span class="p">(</span><span class="n">item</span><span class="p">):</span>
+                        <span class="k">continue</span>
                     <span class="k">try</span><span class="p">:</span>
                         <span class="c1"># print(&quot;WRITE&quot;, ds, strategy)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">write_snapshot_item</span><span class="p">(</span>
@@ -676,15 +963,19 @@
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">continue</span>
             <span class="k">break</span>
-        <span class="k">if</span> <span class="s2">&quot;datadesc&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">si</span><span class="p">:</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">create_datasource_links</span><span class="p">([</span><span class="s2">&quot;STEP&quot;</span><span class="p">,</span> <span class="s2">&quot;FINAL&quot;</span><span class="p">])</span>
+        <span class="n">ddesc</span> <span class="o">=</span> <span class="n">si</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;datadesc&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">ddesc</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span>
-        <span class="n">ddesc</span> <span class="o">=</span> <span class="n">si</span><span class="p">[</span><span class="s2">&quot;datadesc&quot;</span><span class="p">]</span>
         <span class="c1"># self._streams.info(&quot;CREATE VDS %s&quot; % (self.__vds))</span>
 
         <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">vl</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__vds</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ddesc</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">ddesc</span><span class="p">:</span>
+                <span class="n">desc</span> <span class="o">=</span> <span class="n">ddesc</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+            <span class="k">elif</span> <span class="s2">&quot;h5map&quot;</span> <span class="ow">in</span> <span class="n">vl</span><span class="p">:</span>
+                <span class="n">desc</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="k">else</span><span class="p">:</span>
                 <span class="k">continue</span>
-            <span class="n">desc</span> <span class="o">=</span> <span class="n">ddesc</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
             <span class="c1"># self._streams.info(&quot;CREATE DESC %s&quot; % (desc))</span>
             <span class="n">nxpath</span> <span class="o">=</span> <span class="n">vl</span><span class="p">[</span><span class="s2">&quot;nxpath&quot;</span><span class="p">]</span>
             <span class="n">dtype</span> <span class="o">=</span> <span class="n">vl</span><span class="p">[</span><span class="s2">&quot;dtype&quot;</span><span class="p">]</span>
@@ -727,13 +1018,18 @@
                     <span class="n">data_path</span><span class="p">,</span>
                     <span class="n">frame_per_file</span><span class="p">)</span>
             <span class="k">elif</span> <span class="s2">&quot;__vmaps__&quot;</span> <span class="ow">in</span> <span class="n">desc</span><span class="p">:</span>
-                <span class="n">vmaps</span> <span class="o">=</span> <span class="n">desc</span><span class="p">[</span><span class="s2">&quot;__vmaps__&quot;</span><span class="p">]</span>
+                <span class="n">vmaps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cure_vmaps</span><span class="p">(</span>
+                    <span class="n">desc</span><span class="p">[</span><span class="s2">&quot;__vmaps__&quot;</span><span class="p">],</span> <span class="n">shape</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">)</span>
             <span class="n">root</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span><span class="o">.</span><span class="n">root</span><span class="p">()</span>
             <span class="c1"># self._streams.info(</span>
             <span class="c1">#     &quot;CREATE GROUP %s %s %s %s&quot; % (nxpath, key, dtype, shape))</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">create_groupvds</span><span class="p">(</span>
                 <span class="n">root</span><span class="p">,</span> <span class="n">nxpath</span><span class="p">,</span> <span class="n">dtype</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="n">vmaps</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">add_attributes</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="p">[</span><span class="n">key</span><span class="p">],</span> <span class="n">desc</span><span class="p">)</span></div>
+            <span class="bp">self</span><span class="o">.</span><span class="n">add_attributes</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="p">[</span><span class="n">key</span><span class="p">],</span> <span class="n">desc</span><span class="p">)</span>
+            <span class="k">if</span> <span class="s2">&quot;h5map&quot;</span> <span class="ow">in</span> <span class="n">vl</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span><span class="o">.</span><span class="n">write_attributes</span><span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="p">[</span><span class="n">key</span><span class="p">],</span>
+                    <span class="p">{</span><span class="s2">&quot;type&quot;</span><span class="p">:</span> <span class="s2">&quot;dataset&quot;</span><span class="p">,</span> <span class="s2">&quot;attributes&quot;</span><span class="p">:</span> <span class="n">vl</span><span class="p">[</span><span class="s2">&quot;h5map&quot;</span><span class="p">]})</span></div>
 
 
 <div class="viewcode-block" id="NXSFile.create_field">
@@ -869,6 +1165,115 @@
         <span class="n">vfl</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">property</span><span class="o">.</span><span class="n">VirtualDataMap</span><span class="p">(</span>
             <span class="n">h5_lview</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">fname</span><span class="p">),</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">),</span> <span class="n">h5_eview</span><span class="p">))</span></div>
 
+
+<div class="viewcode-block" id="NXSFile.cure_vmaps">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.cure_vmaps">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span> <span class="nf">cure_vmaps</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">vmaps</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="n">streams</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; fits virtual maps to the shape of the virtual dataset</span>
+
+<span class="sd">        Virtual maps which select points beyond the shape are removed</span>
+<span class="sd">        or shortened along the first dimension, e.g. for scans stopped</span>
+<span class="sd">        before all points were acquired.  Maps within the shape and</span>
+<span class="sd">        unlimited selections are not changed.</span>
+
+<span class="sd">        :param vmaps: virtual map list</span>
+<span class="sd">        :type vmaps: :obj:`list` &lt;:obj:`dict`&gt;</span>
+<span class="sd">        :param shape: shape of the virtual dataset</span>
+<span class="sd">        :type shape: :obj:`list` &lt; :obj:`int` &gt;</span>
+<span class="sd">        :param streams: tango-like steamset class</span>
+<span class="sd">        :type streams: :class:`StreamSet` or :class:`tango.LatestDeviceImpl`</span>
+<span class="sd">        :returns: virtual map list</span>
+<span class="sd">        :rtype: :obj:`list` &lt;:obj:`dict`&gt;</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">shape</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">vmaps</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">vmaps</span>
+        <span class="n">unlimited</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">UNLIMITED</span><span class="p">)</span>
+        <span class="n">cured</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">vmap</span> <span class="ow">in</span> <span class="n">vmaps</span><span class="p">:</span>
+            <span class="n">vmap</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">vmap</span><span class="p">))</span>
+            <span class="n">lview</span> <span class="o">=</span> <span class="n">vmap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;view&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+            <span class="n">sel</span> <span class="o">=</span> <span class="n">lview</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;selection&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">sel</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">sel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;offset&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[])</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">):</span>
+                <span class="n">cured</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">vmap</span><span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="n">offset</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sel</span><span class="p">[</span><span class="s2">&quot;offset&quot;</span><span class="p">])</span>
+            <span class="n">block</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;block&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">))</span>
+            <span class="n">count</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;count&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">))</span>
+            <span class="n">stride</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;stride&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="n">block</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">ct</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">unlimited</span> <span class="k">for</span> <span class="n">ct</span> <span class="ow">in</span> <span class="n">count</span><span class="p">):</span>
+                <span class="n">cured</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">vmap</span><span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">offset</span><span class="p">[</span><span class="n">d</span><span class="p">])</span> <span class="o">&gt;=</span> <span class="nb">int</span><span class="p">(</span><span class="n">shape</span><span class="p">[</span><span class="n">d</span><span class="p">])</span>
+                   <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">))):</span>
+                <span class="c1"># the map is beyond the shape</span>
+                <span class="k">continue</span>
+            <span class="n">ends</span> <span class="o">=</span> <span class="p">[</span><span class="n">offset</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">count</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="n">stride</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">+</span> <span class="n">block</span><span class="p">[</span><span class="n">d</span><span class="p">]</span>
+                    <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">))]</span>
+            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">ends</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">&gt;</span> <span class="n">shape</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">))):</span>
+                <span class="k">if</span> <span class="n">streams</span><span class="p">:</span>
+                    <span class="n">streams</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                        <span class="s2">&quot;NXSFile::cure_vmaps() - </span><span class="si">%s</span><span class="s2">:</span><span class="si">%s</span><span class="s2"> does not fit </span><span class="si">%s</span><span class="s2">&quot;</span>
+                        <span class="o">%</span> <span class="p">(</span><span class="n">vmap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;filename&quot;</span><span class="p">),</span> <span class="n">vmap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;path&quot;</span><span class="p">),</span> <span class="n">shape</span><span class="p">))</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="n">ends</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
+                <span class="n">cured</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">vmap</span><span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="c1"># shorten the map along the first dimension</span>
+            <span class="n">available</span> <span class="o">=</span> <span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="n">offset</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">old</span> <span class="o">=</span> <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+                <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">available</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">old</span> <span class="o">=</span> <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+                <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="p">(</span><span class="n">available</span> <span class="o">-</span> <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="o">//</span> <span class="n">stride</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+                <span class="k">while</span> <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">and</span> \
+                        <span class="n">offset</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="n">stride</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> \
+                        <span class="o">&gt;</span> <span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
+                    <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-=</span> <span class="mi">1</span>
+                <span class="k">if</span> <span class="n">offset</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="n">stride</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> \
+                        <span class="o">&gt;</span> <span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
+                    <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">available</span>
+            <span class="n">new</span> <span class="o">=</span> <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+            <span class="n">sel</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="s2">&quot;offset&quot;</span><span class="p">:</span> <span class="n">offset</span><span class="p">,</span> <span class="s2">&quot;block&quot;</span><span class="p">:</span> <span class="n">block</span><span class="p">,</span> <span class="s2">&quot;count&quot;</span><span class="p">:</span> <span class="n">count</span><span class="p">,</span>
+                        <span class="s2">&quot;stride&quot;</span><span class="p">:</span> <span class="n">stride</span><span class="p">})</span>
+            <span class="bp">cls</span><span class="o">.</span><span class="n">__shorten_source</span><span class="p">(</span><span class="n">vmap</span><span class="p">,</span> <span class="n">old</span><span class="p">,</span> <span class="n">new</span><span class="p">)</span>
+            <span class="n">cured</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">vmap</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">cured</span></div>
+
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span> <span class="nf">__shorten_source</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">vmap</span><span class="p">,</span> <span class="n">old</span><span class="p">,</span> <span class="n">new</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; selects the first points of the source of a shortened map</span>
+
+<span class="sd">        :param vmap: virtual map</span>
+<span class="sd">        :type vmap: :obj:`dict`</span>
+<span class="sd">        :param old: number of points along the first dimension</span>
+<span class="sd">        :type old: :obj:`int`</span>
+<span class="sd">        :param new: new number of points along the first dimension</span>
+<span class="sd">        :type new: :obj:`int`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">new</span> <span class="o">&gt;=</span> <span class="n">old</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">eview</span> <span class="o">=</span> <span class="n">vmap</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">&quot;sourceview&quot;</span><span class="p">,</span> <span class="p">{})</span>
+        <span class="n">sds</span> <span class="o">=</span> <span class="n">eview</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;dataspace&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+        <span class="n">sshape</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sds</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;shape&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[])</span>
+        <span class="n">sel</span> <span class="o">=</span> <span class="n">eview</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;selection&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">sel</span><span class="p">:</span>
+            <span class="n">block</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;block&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">sshape</span><span class="p">))</span>
+            <span class="n">count</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sel</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;count&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">sshape</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">count</span> <span class="ow">and</span> <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">new</span>
+            <span class="k">elif</span> <span class="n">block</span><span class="p">:</span>
+                <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">new</span> <span class="o">//</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">count</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="ow">or</span> <span class="mi">1</span>
+            <span class="n">sel</span><span class="p">[</span><span class="s2">&quot;block&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">block</span>
+            <span class="n">sel</span><span class="p">[</span><span class="s2">&quot;count&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">count</span>
+        <span class="k">elif</span> <span class="n">sshape</span><span class="p">:</span>
+            <span class="n">block</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">sshape</span><span class="p">)</span>
+            <span class="n">block</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">new</span>
+            <span class="n">eview</span><span class="p">[</span><span class="s2">&quot;selection&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+                <span class="s2">&quot;offset&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">sshape</span><span class="p">),</span> <span class="s2">&quot;block&quot;</span><span class="p">:</span> <span class="n">block</span><span class="p">,</span>
+                <span class="s2">&quot;count&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">sshape</span><span class="p">),</span> <span class="s2">&quot;stride&quot;</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">sshape</span><span class="p">)}</span>
 
 <div class="viewcode-block" id="NXSFile.generate_vmaps">
 <a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.generate_vmaps">[docs]</a>
@@ -1110,6 +1515,226 @@
             <span class="c1"># print(&quot;WW&quot;, am, name, dtype, value, item)</span>
             <span class="c1"># print(at, dir(at))</span>
 
+<div class="viewcode-block" id="NXSFile.extract_datasource_links">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.extract_datasource_links">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span> <span class="nf">extract_datasource_links</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">etroot</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; removes links with datasources from the xml configuration</span>
+
+<span class="sd">        Targets of the links are provided by values of their datasources,</span>
+<span class="sd">        so they are created by :meth:`create_datasource_links`.</span>
+
+<span class="sd">        :param etroot: xml configuration root</span>
+<span class="sd">        :type etroot: :class:`lxml.etree._Element`</span>
+<span class="sd">        :returns: descriptions of links with datasources</span>
+<span class="sd">        :rtype: :obj:`list` &lt;:obj:`dict` &lt;:obj:`str`, :obj:`str`&gt;&gt;</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">dslinks</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">link</span> <span class="ow">in</span> <span class="nb">list</span><span class="p">(</span><span class="n">etroot</span><span class="o">.</span><span class="n">iter</span><span class="p">(</span><span class="s2">&quot;link&quot;</span><span class="p">)):</span>
+            <span class="n">dsnode</span> <span class="o">=</span> <span class="n">link</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">&quot;datasource&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">dsnode</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="n">names</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="n">parent</span> <span class="o">=</span> <span class="n">link</span><span class="o">.</span><span class="n">getparent</span><span class="p">()</span>
+            <span class="k">while</span> <span class="n">parent</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">parent</span><span class="o">.</span><span class="n">tag</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;group&quot;</span><span class="p">]:</span>
+                <span class="n">names</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">parent</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;name&quot;</span><span class="p">)</span> <span class="ow">or</span>
+                             <span class="p">(</span><span class="n">parent</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;type&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">)[</span><span class="mi">2</span><span class="p">:])</span>
+                <span class="n">parent</span> <span class="o">=</span> <span class="n">parent</span><span class="o">.</span><span class="n">getparent</span><span class="p">()</span>
+            <span class="n">dslinks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">datasource_link</span><span class="p">(</span>
+                <span class="n">link</span><span class="p">,</span> <span class="s2">&quot;/&quot;</span> <span class="o">+</span> <span class="s2">&quot;/&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">reversed</span><span class="p">(</span><span class="n">names</span><span class="p">))))</span>
+            <span class="n">link</span><span class="o">.</span><span class="n">getparent</span><span class="p">()</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">link</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">dslinks</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.datasource_link">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.datasource_link">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span> <span class="nf">datasource_link</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">link</span><span class="p">,</span> <span class="n">parent</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; describes a link with a datasource</span>
+
+<span class="sd">        :param link: link xml element with a datasource</span>
+<span class="sd">        :type link: :class:`lxml.etree._Element`</span>
+<span class="sd">        :param parent: hdf5 path of the link parent</span>
+<span class="sd">        :type parent: :obj:`str`</span>
+<span class="sd">        :returns: description of the link with the datasource</span>
+<span class="sd">        :rtype: :obj:`dict` &lt;:obj:`str`, :obj:`str`&gt;</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">dsnode</span> <span class="o">=</span> <span class="n">link</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">&quot;datasource&quot;</span><span class="p">)</span>
+        <span class="n">strategy</span> <span class="o">=</span> <span class="n">link</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">&quot;strategy&quot;</span><span class="p">)</span>
+        <span class="n">record</span> <span class="o">=</span> <span class="n">dsnode</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">&quot;record&quot;</span><span class="p">)</span>
+        <span class="n">dsname</span> <span class="o">=</span> <span class="n">dsnode</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;name&quot;</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">{</span>
+            <span class="s2">&quot;parent&quot;</span><span class="p">:</span> <span class="n">parent</span><span class="p">,</span>
+            <span class="s2">&quot;name&quot;</span><span class="p">:</span> <span class="n">link</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;name&quot;</span><span class="p">),</span>
+            <span class="s2">&quot;strategy&quot;</span><span class="p">:</span> <span class="p">(</span><span class="n">strategy</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;mode&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">strategy</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+                         <span class="k">else</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">&quot;INIT&quot;</span><span class="p">,</span>
+            <span class="s2">&quot;datasource&quot;</span><span class="p">:</span> <span class="n">dsname</span><span class="p">,</span>
+            <span class="s2">&quot;record&quot;</span><span class="p">:</span> <span class="p">(</span><span class="n">record</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;name&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">record</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+                       <span class="k">else</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="n">dsname</span><span class="p">,</span>
+            <span class="s2">&quot;target&quot;</span><span class="p">:</span> <span class="n">link</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;target&quot;</span><span class="p">),</span>
+        <span class="p">}</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.fit_dataset">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.fit_dataset">[docs]</a>
+    <span class="k">def</span> <span class="nf">fit_dataset</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="n">first</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; extends dimensions of a dataset to a shape</span>
+
+<span class="sd">        Dimensions of fields created from the xml configuration can be</span>
+<span class="sd">        unknown, i.e. 0, before the data are known.</span>
+
+<span class="sd">        :param dataset: h5cpp dataset</span>
+<span class="sd">        :type dataset: :class:`pninexus.h5cpp.node.Dataset`</span>
+<span class="sd">        :param shape: required shape</span>
+<span class="sd">        :type shape: :obj:`list` &lt;:obj:`int`&gt;</span>
+<span class="sd">        :param first: index of the first dimension to extend</span>
+<span class="sd">        :type first: :obj:`int`</span>
+<span class="sd">        :returns: if the dataset fits the shape</span>
+<span class="sd">        :rtype: :obj:`bool`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">space</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">dataspace</span>
+            <span class="k">if</span> <span class="n">space</span><span class="o">.</span><span class="n">type</span> <span class="o">!=</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">Type</span><span class="o">.</span><span class="n">SIMPLE</span><span class="p">:</span>
+                <span class="k">return</span> <span class="kc">True</span>
+            <span class="n">current</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">space</span><span class="o">.</span><span class="n">current_dimensions</span><span class="p">)</span>
+            <span class="n">maximum</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">space</span><span class="o">.</span><span class="n">maximum_dimensions</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">current</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">):</span>
+                <span class="k">return</span> <span class="kc">False</span>
+            <span class="k">for</span> <span class="n">index</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">first</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">)):</span>
+                <span class="k">if</span> <span class="n">current</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">shape</span><span class="p">[</span><span class="n">index</span><span class="p">]:</span>
+                    <span class="k">if</span> <span class="n">maximum</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">!=</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">UNLIMITED</span> <span class="ow">and</span> \
+                            <span class="n">maximum</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">shape</span><span class="p">[</span><span class="n">index</span><span class="p">]:</span>
+                        <span class="k">return</span> <span class="kc">False</span>
+                    <span class="n">dataset</span><span class="o">.</span><span class="n">extent</span><span class="p">(</span><span class="n">index</span><span class="p">,</span> <span class="n">shape</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">-</span> <span class="n">current</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
+            <span class="k">return</span> <span class="kc">True</span>
+        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                <span class="s2">&quot;NXSFile::fit_dataset() - </span><span class="si">%s</span><span class="s2"> </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">&quot;</span>
+                <span class="o">%</span> <span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">link</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)))</span>
+            <span class="k">return</span> <span class="kc">False</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.link_target">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.link_target">[docs]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span> <span class="nf">link_target</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">root</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; converts a nexus link target to an hdf5 path</span>
+
+<span class="sd">        Group types without names, e.g. ``NXentry``, are replaced by</span>
+<span class="sd">        names of the groups of the types.</span>
+
+<span class="sd">        :param root: nexus root group</span>
+<span class="sd">        :type root: :class:`pninexus.h5cpp.node.Group`</span>
+<span class="sd">        :param target: nexus path, e.g. ``/scan:NXentry/data``</span>
+<span class="sd">        :type target: :obj:`str`</span>
+<span class="sd">        :returns: hdf5 path</span>
+<span class="sd">        :rtype: :obj:`str`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">group</span> <span class="o">=</span> <span class="n">root</span>
+        <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="p">[</span><span class="n">nd</span> <span class="k">for</span> <span class="n">nd</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">target</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="n">nd</span><span class="p">]:</span>
+            <span class="n">name</span> <span class="o">=</span> <span class="n">node</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;:&quot;</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="s2">&quot;:&quot;</span> <span class="ow">in</span> <span class="n">node</span> <span class="k">else</span> <span class="n">node</span>
+            <span class="k">if</span> <span class="s2">&quot;:&quot;</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">node</span> <span class="ow">and</span> <span class="n">group</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> \
+               <span class="ow">not</span> <span class="n">group</span><span class="o">.</span><span class="n">has_group</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="ow">and</span> \
+               <span class="ow">not</span> <span class="n">group</span><span class="o">.</span><span class="n">has_dataset</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+                <span class="k">for</span> <span class="n">gr</span> <span class="ow">in</span> <span class="n">group</span><span class="o">.</span><span class="n">nodes</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">gr</span><span class="o">.</span><span class="n">type</span> <span class="o">!=</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">Type</span><span class="o">.</span><span class="n">GROUP</span><span class="p">:</span>
+                        <span class="k">continue</span>
+                    <span class="k">try</span><span class="p">:</span>
+                        <span class="n">nxclass</span> <span class="o">=</span> <span class="n">gr</span><span class="o">.</span><span class="n">attributes</span><span class="p">[</span><span class="s2">&quot;NX_class&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+                    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+                        <span class="k">continue</span>
+                    <span class="k">if</span> <span class="n">nxclass</span> <span class="o">==</span> <span class="n">node</span><span class="p">:</span>
+                        <span class="n">name</span> <span class="o">=</span> <span class="n">gr</span><span class="o">.</span><span class="n">link</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">name</span>
+                        <span class="k">break</span>
+            <span class="n">names</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">group</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">group</span><span class="o">.</span><span class="n">has_group</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+                <span class="n">group</span> <span class="o">=</span> <span class="n">group</span><span class="o">.</span><span class="n">get_group</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">group</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="s2">&quot;/&quot;</span> <span class="o">+</span> <span class="s2">&quot;/&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">names</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.datasource_value">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.datasource_value">[docs]</a>
+    <span class="k">def</span> <span class="nf">datasource_value</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dslink</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; provides a value of a link datasource from the scan snapshot</span>
+
+<span class="sd">        :param dslink: description of a link with a datasource</span>
+<span class="sd">        :type dslink: :obj:`dict` &lt;:obj:`str`, :obj:`str`&gt;</span>
+<span class="sd">        :returns: target value or None</span>
+<span class="sd">        :rtype: :obj:`str`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">snapshot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;snapshot&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">[</span><span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;datasource&quot;</span><span class="p">],</span> <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;record&quot;</span><span class="p">]]:</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">snapshot</span><span class="p">:</span>
+                <span class="n">items</span> <span class="o">=</span> <span class="n">snapshot</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">items</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
+                    <span class="n">items</span> <span class="o">=</span> <span class="p">[</span><span class="n">items</span><span class="p">]</span>
+                <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">items</span><span class="p">:</span>
+                    <span class="n">value</span> <span class="o">=</span> <span class="n">item</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;value&quot;</span><span class="p">)</span> \
+                        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+                    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">))</span> <span class="ow">and</span> <span class="n">value</span><span class="p">:</span>
+                        <span class="n">value</span> <span class="o">=</span> <span class="n">value</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+                    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">):</span>
+                        <span class="n">value</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">decode</span><span class="p">()</span>
+                    <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
+                        <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+        <span class="k">return</span> <span class="kc">None</span></div>
+
+
+<div class="viewcode-block" id="NXSFile.create_datasource_links">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_datasource_links">[docs]</a>
+    <span class="k">def</span> <span class="nf">create_datasource_links</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">strategies</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; creates links with targets provided by their datasources</span>
+
+<span class="sd">        :param strategies: link strategies, e.g. ``[&quot;INIT&quot;]``</span>
+<span class="sd">        :type strategies: :obj:`list` &lt;:obj:`str`&gt;</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">__dslinks</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">root</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span><span class="o">.</span><span class="n">root</span><span class="p">()</span>
+        <span class="n">localfile</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__fpath</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">dslink</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__dslinks</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;strategy&quot;</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">strategies</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="n">target</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">datasource_value</span><span class="p">(</span><span class="n">dslink</span><span class="p">)</span> <span class="ow">or</span> <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;target&quot;</span><span class="p">]</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">target</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                    <span class="s2">&quot;NXSFile::create_datasource_links() - &quot;</span>
+                    <span class="s2">&quot;no target of </span><span class="si">%s</span><span class="s2">/</span><span class="si">%s</span><span class="s2"> from </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="p">(</span>
+                        <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;parent&quot;</span><span class="p">],</span> <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">],</span>
+                        <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;datasource&quot;</span><span class="p">]))</span>
+                <span class="k">continue</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">parent</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">get_group</span><span class="p">(</span><span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;parent&quot;</span><span class="p">])</span> \
+                    <span class="k">if</span> <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;parent&quot;</span><span class="p">]</span> <span class="o">!=</span> <span class="s2">&quot;/&quot;</span> <span class="k">else</span> <span class="n">root</span>
+                <span class="k">if</span> <span class="n">parent</span><span class="o">.</span><span class="n">has_group</span><span class="p">(</span><span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">])</span> <span class="ow">or</span> \
+                   <span class="n">parent</span><span class="o">.</span><span class="n">has_dataset</span><span class="p">(</span><span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">]):</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                        <span class="s2">&quot;NXSFile::create_datasource_links() - &quot;</span>
+                        <span class="s2">&quot;</span><span class="si">%s</span><span class="s2">/</span><span class="si">%s</span><span class="s2"> exists&quot;</span> <span class="o">%</span> <span class="p">(</span><span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;parent&quot;</span><span class="p">],</span> <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">]))</span>
+                    <span class="k">continue</span>
+                <span class="n">filename</span><span class="p">,</span> <span class="n">path</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">target</span>
+                <span class="k">if</span> <span class="s2">&quot;:/&quot;</span> <span class="ow">in</span> <span class="n">target</span><span class="p">:</span>
+                    <span class="n">filename</span><span class="p">,</span> <span class="n">path</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">&quot;:/&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+                    <span class="n">path</span> <span class="o">=</span> <span class="s2">&quot;/&quot;</span> <span class="o">+</span> <span class="n">path</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">&quot;/&quot;</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">filename</span> <span class="ow">and</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="n">filename</span><span class="p">)</span> <span class="o">!=</span> <span class="n">localfile</span><span class="p">:</span>
+                    <span class="n">h5cpp</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">link</span><span class="p">(</span><span class="n">target_file</span><span class="o">=</span><span class="n">filename</span><span class="p">,</span>
+                                    <span class="n">target</span><span class="o">=</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">),</span>
+                                    <span class="n">link_base</span><span class="o">=</span><span class="n">parent</span><span class="p">,</span>
+                                    <span class="n">link_path</span><span class="o">=</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">]))</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">h5cpp</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">link</span><span class="p">(</span><span class="n">target</span><span class="o">=</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span>
+                                    <span class="bp">self</span><span class="o">.</span><span class="n">link_target</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">path</span><span class="p">)),</span>
+                                    <span class="n">link_base</span><span class="o">=</span><span class="n">parent</span><span class="p">,</span>
+                                    <span class="n">link_path</span><span class="o">=</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">]))</span>
+            <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                    <span class="s2">&quot;NXSFile::create_datasource_links() - </span><span class="si">%s</span><span class="s2">/</span><span class="si">%s</span><span class="s2"> -&gt; </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">&quot;</span>
+                    <span class="o">%</span> <span class="p">(</span><span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;parent&quot;</span><span class="p">],</span> <span class="n">dslink</span><span class="p">[</span><span class="s2">&quot;name&quot;</span><span class="p">],</span> <span class="n">target</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)))</span></div>
+
+
 <div class="viewcode-block" id="NXSFile.write_snapshot_item">
 <a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.write_snapshot_item">[docs]</a>
     <span class="k">def</span> <span class="nf">write_snapshot_item</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">root</span><span class="p">,</span> <span class="n">item</span><span class="p">,</span> <span class="n">default_nexus_path</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
@@ -1137,7 +1762,11 @@
             <span class="k">try</span><span class="p">:</span>
                 <span class="k">if</span> <span class="ow">not</span> <span class="n">attr</span><span class="p">:</span>
                     <span class="n">dataset</span> <span class="o">=</span> <span class="n">root</span><span class="o">.</span><span class="n">get_dataset</span><span class="p">(</span><span class="n">h5path</span><span class="p">)</span>
-                    <span class="k">if</span> <span class="n">dataset</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">type</span> <span class="o">!=</span> \
+                    <span class="n">vshape</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">shape</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
+                    <span class="k">if</span> <span class="n">vshape</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+                        <span class="c1"># e.g. dimensions unknown in the xml configuration</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">fit_dataset</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">vshape</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+                    <span class="k">elif</span> <span class="n">dataset</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">type</span> <span class="o">!=</span> \
                             <span class="n">h5cpp</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">Type</span><span class="o">.</span><span class="n">SCALAR</span><span class="p">:</span>
                         <span class="k">if</span> <span class="ow">not</span> <span class="n">dataset</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">size</span><span class="p">:</span>
                             <span class="k">try</span><span class="p">:</span>

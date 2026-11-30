@@ -5,10 +5,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>nxsblisswriter package &#8212; nxsblisswriter 0.16.0 documentation</title>
+    <title>nxsblisswriter package &#8212; nxsblisswriter 0.17.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="_static/documentation_options.js?v=7de89ed4"></script>
+    <script src="_static/documentation_options.js?v=0c3dd48d"></script>
     <script src="_static/doctools.js?v=9bcbadda"></script>
     <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="genindex.html" />
@@ -36,7 +36,7 @@
         </button>
         <a class="navbar-brand" href="index.html">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.16</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.17</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -82,23 +82,41 @@
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.add_vmap"><code class="docutils literal notranslate"><span class="pre">NXSFile.add_vmap()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.channels"><code class="docutils literal notranslate"><span class="pre">NXSFile.channels</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.close"><code class="docutils literal notranslate"><span class="pre">NXSFile.close()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_datasource_links"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_datasource_links()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_field"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_field()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_file_structure"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_file_structure()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_from_xml"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_from_xml()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_groupfield"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_groupfield()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_groupvds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_groupvds()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_soft_link"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_soft_link()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_vds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_vds()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.cure_vmaps"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_vmaps()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.cure_xml"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_xml()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.datasource_link"><code class="docutils literal notranslate"><span class="pre">NXSFile.datasource_link()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.datasource_value"><code class="docutils literal notranslate"><span class="pre">NXSFile.datasource_value()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.extract_datasource_links"><code class="docutils literal notranslate"><span class="pre">NXSFile.extract_datasource_links()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.find_h5map"><code class="docutils literal notranslate"><span class="pre">NXSFile.find_h5map()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.fit_dataset"><code class="docutils literal notranslate"><span class="pre">NXSFile.fit_dataset()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.generate_vmaps"><code class="docutils literal notranslate"><span class="pre">NXSFile.generate_vmaps()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.labels"><code class="docutils literal notranslate"><span class="pre">NXSFile.labels</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.link_target"><code class="docutils literal notranslate"><span class="pre">NXSFile.link_target()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.open_file_structure"><code class="docutils literal notranslate"><span class="pre">NXSFile.open_file_structure()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.prepareChannels"><code class="docutils literal notranslate"><span class="pre">NXSFile.prepareChannels()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.prepare_h5map_channels"><code class="docutils literal notranslate"><span class="pre">NXSFile.prepare_h5map_channels()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.skip_snapshot_item"><code class="docutils literal notranslate"><span class="pre">NXSFile.skip_snapshot_item()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.updateVDS"><code class="docutils literal notranslate"><span class="pre">NXSFile.updateVDS()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.update_h5map"><code class="docutils literal notranslate"><span class="pre">NXSFile.update_h5map()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_attr"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_attr()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_final_snapshot"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_final_snapshot()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_h5map"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_h5map()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_init_snapshot"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_init_snapshot()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_scan_points"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_scan_points()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_snapshot_item"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_snapshot_item()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.xml_configuration"><code class="docutils literal notranslate"><span class="pre">NXSFile.xml_configuration()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.xml_report"><code class="docutils literal notranslate"><span class="pre">NXSFile.xml_report</span></code></a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.XML_REPORT"><code class="docutils literal notranslate"><span class="pre">XML_REPORT</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.create_nexus_file"><code class="docutils literal notranslate"><span class="pre">create_nexus_file()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.first"><code class="docutils literal notranslate"><span class="pre">first()</span></code></a></li>
 </ul>
@@ -194,23 +212,41 @@
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.add_vmap"><code class="docutils literal notranslate"><span class="pre">NXSFile.add_vmap()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.channels"><code class="docutils literal notranslate"><span class="pre">NXSFile.channels</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.close"><code class="docutils literal notranslate"><span class="pre">NXSFile.close()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_datasource_links"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_datasource_links()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_field"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_field()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_file_structure"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_file_structure()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_from_xml"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_from_xml()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_groupfield"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_groupfield()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_groupvds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_groupvds()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_soft_link"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_soft_link()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_vds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_vds()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.cure_vmaps"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_vmaps()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.cure_xml"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_xml()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.datasource_link"><code class="docutils literal notranslate"><span class="pre">NXSFile.datasource_link()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.datasource_value"><code class="docutils literal notranslate"><span class="pre">NXSFile.datasource_value()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.extract_datasource_links"><code class="docutils literal notranslate"><span class="pre">NXSFile.extract_datasource_links()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.find_h5map"><code class="docutils literal notranslate"><span class="pre">NXSFile.find_h5map()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.fit_dataset"><code class="docutils literal notranslate"><span class="pre">NXSFile.fit_dataset()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.generate_vmaps"><code class="docutils literal notranslate"><span class="pre">NXSFile.generate_vmaps()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.labels"><code class="docutils literal notranslate"><span class="pre">NXSFile.labels</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.link_target"><code class="docutils literal notranslate"><span class="pre">NXSFile.link_target()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.open_file_structure"><code class="docutils literal notranslate"><span class="pre">NXSFile.open_file_structure()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.prepareChannels"><code class="docutils literal notranslate"><span class="pre">NXSFile.prepareChannels()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.prepare_h5map_channels"><code class="docutils literal notranslate"><span class="pre">NXSFile.prepare_h5map_channels()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.skip_snapshot_item"><code class="docutils literal notranslate"><span class="pre">NXSFile.skip_snapshot_item()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.updateVDS"><code class="docutils literal notranslate"><span class="pre">NXSFile.updateVDS()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.update_h5map"><code class="docutils literal notranslate"><span class="pre">NXSFile.update_h5map()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_attr"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_attr()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_final_snapshot"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_final_snapshot()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_h5map"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_h5map()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_init_snapshot"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_init_snapshot()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_scan_points"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_scan_points()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.write_snapshot_item"><code class="docutils literal notranslate"><span class="pre">NXSFile.write_snapshot_item()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.xml_configuration"><code class="docutils literal notranslate"><span class="pre">NXSFile.xml_configuration()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.xml_report"><code class="docutils literal notranslate"><span class="pre">NXSFile.xml_report</span></code></a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.XML_REPORT"><code class="docutils literal notranslate"><span class="pre">XML_REPORT</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.create_nexus_file"><code class="docutils literal notranslate"><span class="pre">create_nexus_file()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.first"><code class="docutils literal notranslate"><span class="pre">first()</span></code></a></li>
 </ul>
@@ -269,6 +305,7 @@
       <li><a class="reference external" href="index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="index/../../v0.17.0/index.html">v0.17.0</a></li>
       <li><a class="reference external" href="index/../../v0.16.0/index.html">v0.16.0</a></li>
       <li><a class="reference external" href="index/../../v0.15.0/index.html">v0.15.0</a></li>
       <li><a class="reference external" href="index/../../v0.14.0/index.html">v0.14.0</a></li>
@@ -345,6 +382,8 @@
 <dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.channels">
 <em class="property"><span class="pre">property</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">channels</span></span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.channels"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.channels" title="Link to this definition">¶</a></dt>
 <dd><p>returns a list of channels with description</p>
+<p>Without the XML configuration, they are the streams of
+the h5map stream datasets.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Returns<span class="colon">:</span></dt>
 <dd class="field-odd"><p>list of channels descriptions</p>
@@ -359,6 +398,17 @@
 <dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.close">
 <span class="sig-name descname"><span class="pre">close</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.close"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.close" title="Link to this definition">¶</a></dt>
 <dd><p>close file</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.create_datasource_links">
+<span class="sig-name descname"><span class="pre">create_datasource_links</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">strategies</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.create_datasource_links"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.create_datasource_links" title="Link to this definition">¶</a></dt>
+<dd><p>creates links with targets provided by their datasources</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>strategies</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;) – link strategies, e.g. <code class="docutils literal notranslate"><span class="pre">[&quot;INIT&quot;]</span></code></p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -388,6 +438,23 @@
 <dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.create_file_structure">
 <span class="sig-name descname"><span class="pre">create_file_structure</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.create_file_structure"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.create_file_structure" title="Link to this definition">¶</a></dt>
 <dd><p>create nexus structure</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.create_from_xml">
+<span class="sig-name descname"><span class="pre">create_from_xml</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xmlc</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.create_from_xml"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.create_from_xml" title="Link to this definition">¶</a></dt>
+<dd><p>creates the file structure from the xml configuration</p>
+<p>pninexus creates the objects as the NeXus Data Writer and reports
+the links with datasources, which are created by
+<a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_datasource_links" title="nxsblisswriter.NXSFile.NXSFile.create_datasource_links"><code class="xref py py-meth docutils literal notranslate"><span class="pre">create_datasource_links()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>root</strong> (<a class="reference external" href="https://pni-libraries.github.io/python-pninexus/stable/h5cpp/node.html#pninexus.h5cpp.node.Group" title="(in libpninexus Python bindings v3.6.1)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pninexus.h5cpp.node.Group</span></code></a>) – nexus root group</p></li>
+<li><p><strong>xmlc</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – xml configuration</p></li>
+</ul>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -437,6 +504,21 @@
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.create_soft_link">
+<span class="sig-name descname"><span class="pre">create_soft_link</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lnxpath</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.create_soft_link"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.create_soft_link" title="Link to this definition">¶</a></dt>
+<dd><p>creates a soft link and its parent groups</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>root</strong> (<a class="reference external" href="https://pni-libraries.github.io/python-pninexus/stable/h5cpp/node.html#pninexus.h5cpp.node.Group" title="(in libpninexus Python bindings v3.6.1)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pninexus.h5cpp.node.Group</span></code></a>) – nexus root group</p></li>
+<li><p><strong>lnxpath</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;) – link path list</p></li>
+<li><p><strong>target</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – link target</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.create_vds">
 <span class="sig-name descname"><span class="pre">create_vds</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grp</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dtype</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmaps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fillvalue</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.create_vds"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.create_vds" title="Link to this definition">¶</a></dt>
 <dd><p>create field</p>
@@ -458,6 +540,144 @@
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><a class="reference external" href="https://pni-libraries.github.io/python-pninexus/stable/h5cpp/node.html#pninexus.h5cpp.node.Dataset" title="(in libpninexus Python bindings v3.6.1)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pninexus.h5cpp.node.Dataset</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.cure_vmaps">
+<em class="property"><span class="pre">classmethod</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">cure_vmaps</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">vmaps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">streams</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.cure_vmaps"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.cure_vmaps" title="Link to this definition">¶</a></dt>
+<dd><p>fits virtual maps to the shape of the virtual dataset</p>
+<p>Virtual maps which select points beyond the shape are removed
+or shortened along the first dimension, e.g. for scans stopped
+before all points were acquired.  Maps within the shape and
+unlimited selections are not changed.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>vmaps</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a>&gt;) – virtual map list</p></li>
+<li><p><strong>shape</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt; <a class="reference external" href="https://docs.python.org/3.5/library/functions.html#int" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">int</span></code></a> &gt;) – shape of the virtual dataset</p></li>
+<li><p><strong>streams</strong> (<code class="xref py py-class docutils literal notranslate"><span class="pre">StreamSet</span></code> or <a class="reference external" href="https://tango-controls.readthedocs.io/projects/pytango/en/stable/api/server_api/device.html#tango.LatestDeviceImpl" title="(in PyTango v10.3)"><code class="xref py py-class docutils literal notranslate"><span class="pre">tango.LatestDeviceImpl</span></code></a>) – tango-like steamset class</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>virtual map list</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a>&gt;</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.cure_xml">
+<span class="sig-name descname"><span class="pre">cure_xml</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">xmlc</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.cure_xml"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.cure_xml" title="Link to this definition">¶</a></dt>
+<dd><p>adapts the xml configuration to pninexus without
+the nexdatas xml dialect, i.e. python-pninexus &lt; 3.7</p>
+<p>Links with datasources and fields with dimensions are removed,
+the latter are created with the scan data.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>xmlc</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – xml configuration</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>xml configuration for pninexus</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.datasource_link">
+<em class="property"><span class="pre">classmethod</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">datasource_link</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">link</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">parent</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.datasource_link"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.datasource_link" title="Link to this definition">¶</a></dt>
+<dd><p>describes a link with a datasource</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>link</strong> (<code class="xref py py-class docutils literal notranslate"><span class="pre">lxml.etree._Element</span></code>) – link xml element with a datasource</p></li>
+<li><p><strong>parent</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – hdf5 path of the link parent</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>description of the link with the datasource</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.datasource_value">
+<span class="sig-name descname"><span class="pre">datasource_value</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dslink</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.datasource_value"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.datasource_value" title="Link to this definition">¶</a></dt>
+<dd><p>provides a value of a link datasource from the scan snapshot</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>dslink</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;) – description of a link with a datasource</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>target value or None</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.extract_datasource_links">
+<em class="property"><span class="pre">classmethod</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">extract_datasource_links</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">etroot</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.extract_datasource_links"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.extract_datasource_links" title="Link to this definition">¶</a></dt>
+<dd><p>removes links with datasources from the xml configuration</p>
+<p>Targets of the links are provided by values of their datasources,
+so they are created by <a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_datasource_links" title="nxsblisswriter.NXSFile.NXSFile.create_datasource_links"><code class="xref py py-meth docutils literal notranslate"><span class="pre">create_datasource_links()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>etroot</strong> (<code class="xref py py-class docutils literal notranslate"><span class="pre">lxml.etree._Element</span></code>) – xml configuration root</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>descriptions of links with datasources</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>, <a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;&gt;</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.find_h5map">
+<span class="sig-name descname"><span class="pre">find_h5map</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.find_h5map"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.find_h5map" title="Link to this definition">¶</a></dt>
+<dd><p>provides the h5map of the file from the scan info</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>root group of the h5map or None</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>, <cite>any</cite>&gt;</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.fit_dataset">
+<span class="sig-name descname"><span class="pre">fit_dataset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">first</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.fit_dataset"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.fit_dataset" title="Link to this definition">¶</a></dt>
+<dd><p>extends dimensions of a dataset to a shape</p>
+<p>Dimensions of fields created from the xml configuration can be
+unknown, i.e. 0, before the data are known.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>dataset</strong> (<a class="reference external" href="https://pni-libraries.github.io/python-pninexus/stable/h5cpp/node.html#pninexus.h5cpp.node.Dataset" title="(in libpninexus Python bindings v3.6.1)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pninexus.h5cpp.node.Dataset</span></code></a>) – h5cpp dataset</p></li>
+<li><p><strong>shape</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#int" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">int</span></code></a>&gt;) – required shape</p></li>
+<li><p><strong>first</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#int" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">int</span></code></a>) – index of the first dimension to extend</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>if the dataset fits the shape</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a></p>
 </dd>
 </dl>
 </dd></dl>
@@ -502,6 +722,28 @@
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.link_target">
+<em class="property"><span class="pre">classmethod</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">link_target</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.link_target"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.link_target" title="Link to this definition">¶</a></dt>
+<dd><p>converts a nexus link target to an hdf5 path</p>
+<p>Group types without names, e.g. <code class="docutils literal notranslate"><span class="pre">NXentry</span></code>, are replaced by
+names of the groups of the types.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>root</strong> (<a class="reference external" href="https://pni-libraries.github.io/python-pninexus/stable/h5cpp/node.html#pninexus.h5cpp.node.Group" title="(in libpninexus Python bindings v3.6.1)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pninexus.h5cpp.node.Group</span></code></a>) – nexus root group</p></li>
+<li><p><strong>target</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – nexus path, e.g. <code class="docutils literal notranslate"><span class="pre">/scan:NXentry/data</span></code></p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>hdf5 path</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.open_file_structure">
 <span class="sig-name descname"><span class="pre">open_file_structure</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.open_file_structure"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.open_file_structure" title="Link to this definition">¶</a></dt>
 <dd><p>open an existing nexus file in append mode</p>
@@ -517,9 +759,43 @@ and the scan points does not fail with
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.prepare_h5map_channels">
+<span class="sig-name descname"><span class="pre">prepare_h5map_channels</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.prepare_h5map_channels"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.prepare_h5map_channels" title="Link to this definition">¶</a></dt>
+<dd><p>prepares cursors and datasets of the h5map stream datasets</p>
+<p>A stream with more locations in the h5map is written into
+its first location, the others are soft links to it.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.skip_snapshot_item">
+<span class="sig-name descname"><span class="pre">skip_snapshot_item</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">item</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.skip_snapshot_item"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.skip_snapshot_item" title="Link to this definition">¶</a></dt>
+<dd><p>checks if a snapshot item is provided by the h5map</p>
+<p>Snapshot items without a nexus path, or with a path of
+the h5map, are skipped when the h5map is used.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>item</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>, <cite>any</cite>&gt;) – snapshot item</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>if the item should be skipped</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.updateVDS">
 <span class="sig-name descname"><span class="pre">updateVDS</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.updateVDS"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.updateVDS" title="Link to this definition">¶</a></dt>
 <dd><p>prepare cursors</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.update_h5map">
+<span class="sig-name descname"><span class="pre">update_h5map</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.update_h5map"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.update_h5map" title="Link to this definition">¶</a></dt>
+<dd><p>writes items added to the h5map until the end of the scan,
+e.g. FINAL fields</p>
 </dd></dl>
 
 <dl class="py method">
@@ -543,6 +819,24 @@ and the scan points does not fail with
 <dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.write_final_snapshot">
 <span class="sig-name descname"><span class="pre">write_final_snapshot</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.write_final_snapshot"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.write_final_snapshot" title="Link to this definition">¶</a></dt>
 <dd><p>write final data</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.write_h5map">
+<span class="sig-name descname"><span class="pre">write_h5map</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">root</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.write_h5map"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.write_h5map" title="Link to this definition">¶</a></dt>
+<dd><p>writes the file structure from the h5map of the scan</p>
+<p>It is used when the scan has no XML configuration.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>root</strong> (<a class="reference external" href="https://pni-libraries.github.io/python-pninexus/stable/h5cpp/node.html#pninexus.h5cpp.node.Group" title="(in libpninexus Python bindings v3.6.1)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pninexus.h5cpp.node.Group</span></code></a>) – nexus root group</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>if the h5map was written</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a></p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -572,6 +866,37 @@ and the scan points does not fail with
 </dl>
 </dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.xml_configuration">
+<em class="property"><span class="pre">classmethod</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">xml_configuration</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">snapshot</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.xml_configuration"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.xml_configuration" title="Link to this definition">¶</a></dt>
+<dd><p>provides the XML configuration of NXSDataWriter</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>snapshot</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>, <cite>any</cite>&gt;) – scan snapshot</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>XML configuration or None</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.xml_report">
+<span class="sig-name descname"><span class="pre">xml_report</span></span><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.xml_report" title="Link to this definition">¶</a></dt>
+<dd><p>(<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a>) create the file structure with the nexdatas xml
+dialect of pninexus, otherwise the xml is cured before</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py data">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.XML_REPORT">
+<span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSFile.</span></span><span class="sig-name descname"><span class="pre">XML_REPORT</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></em><a class="headerlink" href="#nxsblisswriter.NXSFile.XML_REPORT" title="Link to this definition">¶</a></dt>
+<dd><p>(<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a>) pninexus creates file structures as the NeXus Data Writer
+and reports skipped xml elements (python-pninexus &gt;= 3.7)</p>
 </dd></dl>
 
 <dl class="py function">
