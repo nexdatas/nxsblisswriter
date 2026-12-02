@@ -1,5 +1,7 @@
 2026-XX-YY Jan Kotanski <jankotan@gmail.com>
 	* skip scans with scan.info["save"] false or without filename (#102)
+	* add the SaveScan command and the SaveRequestedScansOnly property, e.g. for the Sardana blisswriter_tango scan saver (#104)
+	* do not write scans twice and keep running scan writers in join_scans (#104)
 
 2026-11-30 Jan Kotanski <jankotan@gmail.com>
 	* write the file structure from blissdata h5maps when the XML configuration is missing

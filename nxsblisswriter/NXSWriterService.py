@@ -19,6 +19,7 @@
 
 """ Provides the access to a database with NDTS configuration files """
 
+import collections
 import weakref
 import time
 import threading
@@ -39,12 +40,16 @@ from .StreamSet import StreamSet
 
 class NXSWriterService:
 
+    #: (:obj:`int`) number of the last scan keys kept to avoid writing
+    #  scans twice
+    MAX_WRITTEN_KEYS = 1000
+
     def __init__(self, redis_url, session, next_scan_timeout,
                  default_nexus_path="/scan{serialno}:NXentry/"
                  "instrument:NXinstrument/collection",
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
-                 server=None, datastore=None):
+                 server=None, datastore=None, requested_scans_only=False):
         """ constructor
 
         :param redis_url: blissdata redis url
@@ -68,6 +73,10 @@ class NXSWriterService:
                           It allows injecting a mocked blissdata datastore
                           in tests.
         :type datastore: :class:`blissdata.redis_engine.store.DataStore`
+        :param requested_scans_only: write only scans requested with
+                                     :meth:`save_scan`, i.e. do not write
+                                     the scans of the session
+        :type requested_scans_only: :obj:`bool`
         """
         #: (:class:`StreamSet` or :class:`tango.LatestDeviceImpl`) stream set
         self._streams = StreamSet(weakref.ref(server) if server else None)
@@ -100,6 +109,15 @@ class NXSWriterService:
         self.__error_lock = threading.Lock()
         #: (:obj:`dict`<:obj:`str`, :class:`ScanWriter`>) scan writers
         self.__sws = {}
+        #: (:obj:`bool`) write only scans requested with save_scan
+        self.__requested_scans_only = requested_scans_only
+        #: (:class:`collections.deque` <:obj:`str`>) keys of the last
+        #  scans which are written, i.e. which are not written again
+        self.__written_keys = collections.deque(maxlen=self.MAX_WRITTEN_KEYS)
+        #: (:class:`threading.Lock`) lock of the scan writers
+        self.__sws_lock = threading.Lock()
+        #: (:class:`threading.Lock`) lock of the datastore creation
+        self.__datastore_lock = threading.Lock()
 
     def start(self):
         """ start writer service
@@ -110,8 +128,7 @@ class NXSWriterService:
         self.__errors = []
 
         try:
-            if self.__datastore is None:
-                self.__datastore = DataStore(self.__redis_url)
+            self.__get_datastore()
         except Exception as e:
             self.__error = True
             with self.__error_lock:
@@ -127,24 +144,88 @@ class NXSWriterService:
                     )
                 except NoScanAvailable:
                     continue
+                if self.__requested_scans_only:
+                    continue
                 scan = self.__datastore.load_scan(key)
                 if self.__session in ["__all__", scan.session]:
-                    self.join_scans()
-                    sw = ScanWriter(
-                        scan, self._streams,
-                        self.__next_scan_timeout,
-                        self.__default_nexus_path,
-                        self.__point_sleep_time,
-                        self.__vmaps_shape_plugins,
-                        self.__vds_plugins,
-                    )
-                    self.__sws[key] = sw
-                    sw.start()
-                    #  self.write_scan(scan)
+                    self.__write_scan(key, scan)
             except Exception as e:
                 self.__error = True
                 with self.__error_lock:
                     self.__errors.append(str(e))
+
+    def __get_datastore(self):
+        """ provides the blissdata datastore, created on the first call
+
+        :returns: blissdata datastore
+        :rtype: :class:`blissdata.redis_engine.store.DataStore`
+        """
+        with self.__datastore_lock:
+            if self.__datastore is None:
+                self.__datastore = DataStore(self.__redis_url)
+            return self.__datastore
+
+    def __write_scan(self, key, scan):
+        """ starts a scan writer unless the scan is already written
+
+        :param key: blissdata scan key
+        :type key: :obj:`str`
+        :param scan: blissdata scan
+        :type scan: :class:`Scan`
+        :returns: True if a new scan writer is started
+        :rtype: :obj:`bool`
+        """
+        self.join_scans()
+        with self.__sws_lock:
+            if key in self.__written_keys:
+                return False
+            self.__written_keys.append(key)
+            sw = ScanWriter(
+                scan, self._streams,
+                self.__next_scan_timeout,
+                self.__default_nexus_path,
+                self.__point_sleep_time,
+                self.__vmaps_shape_plugins,
+                self.__vds_plugins,
+            )
+            self.__sws[key] = sw
+            sw.start()
+        return True
+
+    def save_scan(self, key):
+        """ requests writing of the given scan, e.g. by a Sardana scan saver
+
+        The scan is accepted when it is or will be written. The scan info
+        may be complete only when the scan is prepared, so a scan is refused
+        only if its current info sets ``save`` to false. The scan writer
+        skips the scan when saving is not requested by the prepared scan.
+
+        :param key: blissdata scan key
+        :type key: :obj:`str`
+        :returns: True if the scan is accepted
+        :rtype: :obj:`bool`
+        """
+        if not self.__running:
+            self._streams.warn(
+                "NXSWriterService::save_scan %s refused: "
+                "the service is not running" % key)
+            return False
+        try:
+            scan = self.__get_datastore().load_scan(key)
+        except Exception as e:
+            with self.__error_lock:
+                self.__errors.append(str(e))
+            self._streams.error(
+                "NXSWriterService::save_scan cannot load %s: %s" % (key, e))
+            return False
+        info = scan.info or {}
+        if "save" in info and not info["save"]:
+            self._streams.info(
+                "NXSWriterService::save_scan %s refused: "
+                "saving not requested" % key)
+            return False
+        self.__write_scan(key, scan)
+        return True
 
     def join_scans(self, stop=False):
         """ join scans  which are stopped
@@ -152,15 +233,19 @@ class NXSWriterService:
         :param stop: stop all scans flag
         :type stop: :obj:`bool`
         """
-        for key in list(self.__sws.keys()):
-            sw = self.__sws.pop(key)
-            if stop:
-                sw.running = False
-            if not sw.running:
-                if sw.error:
-                    with self.__error_lock:
-                        self.__errors.extend(sw.errors[:])
-                sw.join()
+        stopped = []
+        with self.__sws_lock:
+            for key in list(self.__sws.keys()):
+                sw = self.__sws[key]
+                if stop:
+                    sw.running = False
+                if not sw.running:
+                    stopped.append(self.__sws.pop(key))
+        for sw in stopped:
+            if sw.error:
+                with self.__error_lock:
+                    self.__errors.extend(sw.errors[:])
+            sw.join()
 
     def get_status(self):
         """ get writer service status
