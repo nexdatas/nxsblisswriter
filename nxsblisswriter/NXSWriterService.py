@@ -33,7 +33,7 @@ except ImportError:
     from blissdata.redis_engine.exceptions import EndOfStream
     from blissdata.redis_engine.exceptions import NoScanAvailable
 
-from .NXSFile import create_nexus_file
+from .NXSFile import create_nexus_file, saving_requested
 from .StreamSet import StreamSet
 
 
@@ -239,10 +239,16 @@ class ScanWriter(threading.Thread):
 
         """
         self.running = True
+        nxsfl = None
         try:
             while self._scan.state < ScanState.PREPARED and self.running:
                 time.sleep(self.__point_sleep_time)
                 self._scan.update()
+            if not saving_requested(self._scan.info):
+                self._streams.info(
+                    "NXSWriterService::write_scan SKIP: %s "
+                    "(saving not requested)" % self._scan.number)
+                return
             self._streams.info(
                 "NXSWriterService::write_scan CREATE FILE: %s"
                 % self._scan.number)
@@ -301,12 +307,13 @@ class ScanWriter(threading.Thread):
             self._streams.error("NXSWriterService::error %s" % str(e))
         finally:
             try:
-                nxsfl.close()
+                if nxsfl is not None:
+                    nxsfl.close()
             except Exception as e:
                 with self.error_lock:
                     self.errors.append(str(e))
                 self._streams.error("NXSWriterService::error %s" % str(e))
-        self.running = False
+            self.running = False
 
 
 def main():

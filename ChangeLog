@@ -1,3 +1,6 @@
+2026-XX-YY Jan Kotanski <jankotan@gmail.com>
+	* skip scans with scan.info["save"] false or without filename (#102)
+
 2026-11-30 Jan Kotanski <jankotan@gmail.com>
 	* write the file structure from blissdata h5maps when the XML configuration is missing
 	* create file structures with the nexdatas xml dialect of python-pninexus >= 3.7 without curing the XML, keep the cured XML for older py	* add support for xml links with datasources (#70)
