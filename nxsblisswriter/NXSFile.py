@@ -135,6 +135,24 @@ def saving_requested(scan_info):
     return bool(scan_info.get("filename"))
 
 
+def snapshot_value(snapshot, name, default=None):
+    """ provides the value of a snapshot element
+
+    :param snapshot: scan snapshot, i.e. ``scan.info["snapshot"]``
+    :type snapshot: :obj:`dict` <:obj:`str`, `any`>
+    :param name: element name, e.g. ``serialno``
+    :type name: :obj:`str`
+    :param default: value used when the element or its value is missing
+    :type default: `any`
+    :returns: element value
+    :rtype: `any`
+    """
+    element = snapshot.get(name) if hasattr(snapshot, "get") else None
+    if hasattr(element, "get") and "value" in element:
+        return element["value"]
+    return default
+
+
 def create_nexus_file(scan,
                       streams,
                       default_nexus_path="/scan{serialno}:NXentry/"
@@ -165,16 +183,9 @@ def create_nexus_file(scan,
         fdir.mkdir(parents=True)
 
     number = scan.number
-    serialno = ""
-    entryname = "entry"
-    snapshot = {}
-    si = scan.info
-    if "snapshot" in si:
-        snapshot = si["snapshot"]
-        if serialno in snapshot.keys() and "value" in snapshot["serialno"]:
-            serialno = snapshot["serialno"]["value"]
-        if entryname in snapshot.keys() and "value" in snapshot["entryname"]:
-            entryname = snapshot["entryname"]["value"]
+    snapshot = scan.info.get("snapshot") or {}
+    serialno = snapshot_value(snapshot, "serialno", "")
+    entryname = snapshot_value(snapshot, "entryname", "entry")
 
     nxsfl = NXSFile(scan, fpath,
                     streams,

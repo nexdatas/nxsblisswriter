@@ -33,6 +33,7 @@ from nxsblisswriter.NXSFile import (
     first,
     NXSFile,
     create_nexus_file,
+    snapshot_value,
     ALLOWED_NXS_SURFIXES,
     PTH,
 )
@@ -418,6 +419,63 @@ class NXSFileTest(unittest.TestCase):
             self.assertTrue(nxfl2._NXSFile__mfile is not None)
             nxfl2.write_init_snapshot()
             nxfl2.close()
+        finally:
+            if fpath.exists():
+                os.remove(fpath)
+            os.rmdir(tdir)
+
+    # snapshot_value test
+    # \brief It tests reading values of snapshot elements
+    def test_snapshot_value(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        snapshot = {
+            "serialno": {"name": "serialno", "value": "_00012"},
+            "novalue": {"name": "novalue"},
+            "entry": {"value": "x"},
+        }
+        self.assertEqual(
+            snapshot_value(snapshot, "serialno", ""), "_00012")
+        self.assertEqual(snapshot_value(snapshot, "novalue", "d"), "d")
+        self.assertEqual(snapshot_value(snapshot, "missing", "d"), "d")
+        self.assertEqual(snapshot_value(snapshot, "missing"), None)
+        self.assertEqual(snapshot_value({}, "serialno", ""), "")
+        self.assertEqual(snapshot_value(None, "serialno", ""), "")
+        self.assertEqual(
+            snapshot_value({"serialno": "_00012"}, "serialno", ""), "")
+
+    # create_nexus_file test - regression test for issue #106
+    # \brief The entry path uses serialno and entryname of the snapshot
+    def test_create_nexus_file_snapshot_path(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        tdir = tempfile.mkdtemp()
+        fpath = pathlib.Path(tdir) / "scan.nxs"
+        path = "/{entryname}{serialno}:NXentry/collection"
+        try:
+            for snapshot, expected in [
+                    ({"serialno": {"value": "_00012"},
+                      "entryname": {"value": "scan"}},
+                     "/scan_00012:NXentry/collection"),
+                    # an element labelled entry is not the entry name
+                    ({"entry": {"value": "x"}},
+                     "/entry:NXentry/collection"),
+                    ({}, "/entry:NXentry/collection")]:
+                scan = FakeScan(
+                    {"filename": str(fpath), "snapshot": snapshot})
+                nxfl = create_nexus_file(scan, self.__streams, path)
+                self.assertEqual(
+                    nxfl._NXSFile__default_nexus_path, expected)
+                nxfl.close()
+            # without a snapshot
+            scan = FakeScan({"filename": str(fpath)})
+            nxfl = create_nexus_file(scan, self.__streams, path)
+            self.assertEqual(
+                nxfl._NXSFile__default_nexus_path,
+                "/entry:NXentry/collection")
+            nxfl.close()
         finally:
             if fpath.exists():
                 os.remove(fpath)
