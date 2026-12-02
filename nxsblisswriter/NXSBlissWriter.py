@@ -53,6 +53,12 @@ class NXSBlissWriter(Device):
         VMapsShapePlugins
             - use __vmaps_shape__ variable
             - Type:'DevVarStringArray'
+        VDSPlugins
+            - list of VDS plugins
+            - Type:'DevVarStringArray'
+        SaveRequestedScansOnly
+            - write only scans requested with the SaveScan command
+            - Type:'bool'
     """
 
     # -----------------
@@ -100,6 +106,13 @@ class NXSBlissWriter(Device):
         default_value=["lima", "asapo_stream"],
         doc="list of VDS plugins"
     )
+
+    SaveRequestedScansOnly = device_property(
+        dtype='bool',
+        default_value=False,
+        doc="write only scans requested with the SaveScan command, "
+        "i.e. not all scans of the session"
+    )
     # ----------
     # Attributes
     # ----------
@@ -125,7 +138,8 @@ class NXSBlissWriter(Device):
             self.PointSleepTime,
             self.VMapsShapePlugins,
             self.VDSPlugins,
-            self
+            self,
+            requested_scans_only=self.SaveRequestedScansOnly
         )
         self.Start()
 
@@ -158,6 +172,24 @@ class NXSBlissWriter(Device):
         self.nxs_writer_service.stop()
         self.thread.join()
         self.set_state(DevState.OFF)
+
+    @command(
+        dtype_in=str,
+        doc_in="blissdata scan key",
+        dtype_out=bool,
+        doc_out="True if the scan is accepted",
+    )
+    @DebugIt()
+    def SaveScan(self, scan_key):
+        """ requests writing of the given blissdata scan,
+            e.g. by a Sardana scan saver
+
+        :param scan_key: blissdata scan key
+        :type scan_key: :obj:`str`
+        :returns: True if the scan is accepted
+        :rtype: :obj:`bool`
+        """
+        return self.nxs_writer_service.save_scan(scan_key)
 
     def delete_device(self):
         """Destructs the attributes and properties of the NXSBlissWriter."""

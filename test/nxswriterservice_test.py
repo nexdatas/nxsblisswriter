@@ -58,6 +58,8 @@ class MockPreparedScan(object):
         self.number = 12
         #: (:class:`ScanState`) scan state
         self.state = ScanState.PREPARED
+        #: (:obj:`str`) scan session
+        self.session = "mock_session"
 
     # mocked update
     def update(self, *args, **kwargs):
@@ -137,12 +139,27 @@ class NXSWriterServiceTest(unittest.TestCase):
     # helper creating a service with an injected mocked datastore
     # \param session blissdata session name
     # \returns (service, mocked datastore) tuple
-    def __service(self, session="__all__"):
+    def __service(self, session="__all__", requested_scans_only=False):
         ds = MockDataStore()
         svc = NXSWriterService(
-            self.__url, session, 0, datastore=ds)
+            self.__url, session, 0, datastore=ds,
+            requested_scans_only=requested_scans_only)
         ds.service = svc
         return svc, ds
+
+    # helper replacing create_nexus_file by a recorder of the created scans
+    # \returns list of the created scans
+    def __record_created(self):
+        created = []
+
+        def create_nexus_file(scan, *args, **kwargs):
+            created.append(scan)
+
+        orig = NXSWriterServiceModule.create_nexus_file
+        NXSWriterServiceModule.create_nexus_file = create_nexus_file
+        self.addCleanup(
+            setattr, NXSWriterServiceModule, "create_nexus_file", orig)
+        return created
 
     # constructor test
     # \brief It tests that the mocked datastore is injected
@@ -272,6 +289,143 @@ class NXSWriterServiceTest(unittest.TestCase):
             self.assertEqual(sw.errors, [])
         finally:
             NXSWriterServiceModule.create_nexus_file = orig
+
+    # SaveScan test
+    # \brief It tests that requested scans are written once
+    def test_save_scan(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        created = self.__record_created()
+        svc, ds = self.__service(session="other_session")
+        scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_save.nxs"})
+        ds.scan = scan
+
+        # the service is not running
+        self.assertFalse(svc.save_scan("scankey"))
+        self.assertEqual(ds.loaded_keys, [])
+
+        svc._NXSWriterService__running = True
+        # scans of other sessions are written when requested
+        self.assertTrue(svc.save_scan("scankey"))
+        # a scan requested again is accepted but not written twice
+        self.assertTrue(svc.save_scan("scankey"))
+        svc.join_scans(stop=True)
+        self.assertEqual(created, [scan])
+        self.assertEqual(ds.loaded_keys, ["scankey", "scankey"])
+        self.assertEqual(svc.errors(), [])
+
+    # SaveScan test
+    # \brief It tests that scans with saving switched off are refused
+    def test_save_scan_refused(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        created = self.__record_created()
+        svc, ds = self.__service()
+        svc._NXSWriterService__running = True
+        ds.scan = MockPreparedScan(
+            {"save": False, "filename": "/tmp/nxsbw_save.nxs"})
+
+        self.assertFalse(svc.save_scan("scankey"))
+
+        # the scan info is complete only when the scan is prepared, i.e.
+        # scans without save are accepted and skipped by the scan writer
+        ds.scan = MockPreparedScan({})
+        self.assertTrue(svc.save_scan("scankey2"))
+        svc.join_scans(stop=True)
+        self.assertEqual(created, [])
+        self.assertEqual(svc.errors(), [])
+
+    # SaveScan test
+    # \brief It tests that unknown scans are refused
+    def test_save_scan_unknown(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        svc, ds = self.__service()
+        svc._NXSWriterService__running = True
+
+        def load_scan(key):
+            raise KeyError(key)
+
+        ds.load_scan = load_scan
+
+        self.assertFalse(svc.save_scan("unknown"))
+        self.assertEqual(len(svc.errors()), 1)
+
+    # start test
+    # \brief It tests that requested scans are not written again
+    def test_start_skips_requested_scan(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        created = self.__record_created()
+        svc, ds = self.__service()
+        scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_save.nxs"})
+        ds.scan = scan
+        svc._NXSWriterService__running = True
+        self.assertTrue(svc.save_scan("scankey"))
+
+        # the session listener gets the same scan
+        svc.start()
+        svc.join_scans(stop=True)
+
+        self.assertEqual(created, [scan])
+        self.assertEqual(svc.errors(), [])
+
+    # start test
+    # \brief It tests that session scans are not written in the
+    #  requested scans only mode
+    def test_start_requested_scans_only(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        created = self.__record_created()
+        svc, ds = self.__service(requested_scans_only=True)
+        ds.scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_save.nxs"})
+
+        svc.start()
+        svc.join_scans(stop=True)
+
+        self.assertEqual(ds.get_next_scan_calls, 1)
+        self.assertEqual(ds.loaded_keys, [])
+        self.assertEqual(created, [])
+
+    # join_scans test
+    # \brief It tests that running scan writers are kept
+    def test_join_scans_keeps_running_writers(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        svc, ds = self.__service()
+        sws = svc._NXSWriterService__sws
+
+        class Writer(object):
+
+            def __init__(self, running):
+                self.running = running
+                self.error = False
+                self.joined = False
+
+            def join(self):
+                self.joined = True
+
+        running, stopped = Writer(True), Writer(False)
+        sws.update({"running": running, "stopped": stopped})
+
+        svc.join_scans()
+        self.assertEqual(list(sws.keys()), ["running"])
+        self.assertTrue(stopped.joined)
+        self.assertFalse(running.joined)
+
+        svc.join_scans(stop=True)
+        self.assertEqual(sws, {})
+        self.assertTrue(running.joined)
+        self.assertFalse(running.running)
 
 
 if __name__ == '__main__':
