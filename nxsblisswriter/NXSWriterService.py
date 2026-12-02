@@ -49,7 +49,8 @@ class NXSWriterService:
                  "instrument:NXinstrument/collection",
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
-                 server=None, datastore=None, requested_scans_only=False):
+                 server=None, datastore=None, requested_scans_only=False,
+                 serialno_from_scan_number=False):
         """ constructor
 
         :param redis_url: blissdata redis url
@@ -77,6 +78,9 @@ class NXSWriterService:
                                      :meth:`save_scan`, i.e. do not write
                                      the scans of the session
         :type requested_scans_only: :obj:`bool`
+        :param serialno_from_scan_number: use the scan number as serialno
+                                          when the snapshot has no serialno
+        :type serialno_from_scan_number: :obj:`bool`
         """
         #: (:class:`StreamSet` or :class:`tango.LatestDeviceImpl`) stream set
         self._streams = StreamSet(weakref.ref(server) if server else None)
@@ -109,6 +113,8 @@ class NXSWriterService:
         self.__error_lock = threading.Lock()
         #: (:obj:`dict`<:obj:`str`, :class:`ScanWriter`>) scan writers
         self.__sws = {}
+        #: (:obj:`bool`) use the scan number as serialno by default
+        self.__serialno_from_scan_number = serialno_from_scan_number
         #: (:obj:`bool`) write only scans requested with save_scan
         self.__requested_scans_only = requested_scans_only
         #: (:class:`collections.deque` <:obj:`str`>) keys of the last
@@ -187,6 +193,7 @@ class NXSWriterService:
                 self.__point_sleep_time,
                 self.__vmaps_shape_plugins,
                 self.__vds_plugins,
+                self.__serialno_from_scan_number,
             )
             self.__sws[key] = sw
             sw.start()
@@ -277,7 +284,8 @@ class ScanWriter(threading.Thread):
                  default_nexus_path="/scan{serialno}:NXentry/"
                  "instrument:NXinstrument/collection",
                  point_sleep_time=0.01,
-                 vmaps_shape_plugins=None, vds_plugins=None):
+                 vmaps_shape_plugins=None, vds_plugins=None,
+                 serialno_from_scan_number=False):
         """ constructor
 
         :param scan: blissdata redis url
@@ -294,6 +302,9 @@ class ScanWriter(threading.Thread):
         :type vmaps_shape_plugins: :obj:`list` <:obj:`str`>
         :param vds_plugins: vds plugins
         :type vds_plugins: :obj:`list` <:obj:`str`>
+        :param serialno_from_scan_number: use the scan number as serialno
+                                          when the snapshot has no serialno
+        :type serialno_from_scan_number: :obj:`bool`
         """
         threading.Thread.__init__(self)
         #: (:class:`Scan`) blissdata scan
@@ -314,6 +325,8 @@ class ScanWriter(threading.Thread):
         self.__vmaps_shape_plugins = vmaps_shape_plugins or []
         #: (:obj:`list` <:obj:`str`>) vds plugins
         self.__vds_plugins = vds_plugins or ["lima", "asapo_stream"]
+        #: (:obj:`bool`) use the scan number as serialno by default
+        self.__serialno_from_scan_number = serialno_from_scan_number
         #: (:obj:`list`<:obj:`str`>) error list
         self.errors = []
         #: (:class:`threading.Lock`) threading lock
@@ -343,7 +356,8 @@ class ScanWriter(threading.Thread):
                 self._streams,
                 self.__default_nexus_path,
                 self.__vmaps_shape_plugins,
-                self.__vds_plugins
+                self.__vds_plugins,
+                self.__serialno_from_scan_number
             )
 
             if nxsfl is None:

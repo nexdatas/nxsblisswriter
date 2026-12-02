@@ -158,7 +158,8 @@ def create_nexus_file(scan,
                       default_nexus_path="/scan{serialno}:NXentry/"
                       "instrument:NXinstrument/collection",
                       vmaps_shape_plugins=None,
-                      vds_plugins=None):
+                      vds_plugins=None,
+                      serialno_from_scan_number=False):
     """ open nexus file
 
     :param scan: blissdata scan
@@ -171,6 +172,10 @@ def create_nexus_file(scan,
     :type vmaps_shape_plugins: :obj:`list` <:obj:`str`>
     :param vds_plugins: vds plugins
     :type vds_plugins: :obj:`list` <:obj:`str`>
+    :param serialno_from_scan_number: use ``_<scan number>`` with 5 digits
+        as ``serialno`` when the scan snapshot does not provide it,
+        e.g. ``/scan_00012`` for Sardana scans as the NeXus file recorder
+    :type serialno_from_scan_number: :obj:`bool`
     :returns: nexus file object
     :rtype: :obj:`NXSFile`
     """
@@ -184,7 +189,11 @@ def create_nexus_file(scan,
 
     number = scan.number
     snapshot = scan.info.get("snapshot") or {}
-    serialno = snapshot_value(snapshot, "serialno", "")
+    serialno = snapshot_value(snapshot, "serialno", None)
+    if serialno is None:
+        serialno = ""
+        if serialno_from_scan_number and number is not None:
+            serialno = "_%05i" % int(number)
     entryname = snapshot_value(snapshot, "entryname", "entry")
 
     nxsfl = NXSFile(scan, fpath,

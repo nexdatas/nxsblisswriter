@@ -481,6 +481,38 @@ class NXSFileTest(unittest.TestCase):
                 os.remove(fpath)
             os.rmdir(tdir)
 
+    # create_nexus_file test
+    # \brief The scan number is used as serialno when requested
+    def test_create_nexus_file_serialno_from_scan_number(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        tdir = tempfile.mkdtemp()
+        fpath = pathlib.Path(tdir) / "scan.nxs"
+        path = "/scan{serialno}:NXentry/collection"
+        try:
+            for snapshot, flag, expected in [
+                    ({}, True, "/scan_00012:NXentry/collection"),
+                    ({}, False, "/scan:NXentry/collection"),
+                    # the snapshot serialno takes precedence
+                    ({"serialno": {"value": "_00099"}}, True,
+                     "/scan_00099:NXentry/collection"),
+                    ({"serialno": {"value": ""}}, True,
+                     "/scan:NXentry/collection")]:
+                scan = FakeScan(
+                    {"filename": str(fpath), "snapshot": snapshot},
+                    number=12)
+                nxfl = create_nexus_file(
+                    scan, self.__streams, path,
+                    serialno_from_scan_number=flag)
+                self.assertEqual(
+                    nxfl._NXSFile__default_nexus_path, expected)
+                nxfl.close()
+        finally:
+            if fpath.exists():
+                os.remove(fpath)
+            os.rmdir(tdir)
+
 
 if __name__ == '__main__':
     unittest.main()
