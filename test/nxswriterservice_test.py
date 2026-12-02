@@ -23,7 +23,12 @@ import unittest
 import sys
 import time
 
-from nxsblisswriter.NXSWriterService import NXSWriterService
+from blissdata.redis_engine.scan import ScanState
+
+import nxsblisswriter.NXSWriterService as NXSWriterServiceModule
+from nxsblisswriter.NXSWriterService import NXSWriterService, ScanWriter
+from nxsblisswriter.NXSFile import saving_requested
+from nxsblisswriter.StreamSet import StreamSet
 
 
 if sys.version_info > (3,):
@@ -39,6 +44,24 @@ class MockScan(object):
     def __init__(self, session="mock_session"):
         #: (:obj:`str`) scan session
         self.session = session
+
+
+# a mocked prepared blissdata scan with scan info
+class MockPreparedScan(object):
+
+    # constructor
+    # \param info scan info
+    def __init__(self, info):
+        #: (:obj:`dict`) scan info
+        self.info = info
+        #: (:obj:`int`) scan number
+        self.number = 12
+        #: (:class:`ScanState`) scan state
+        self.state = ScanState.PREPARED
+
+    # mocked update
+    def update(self, *args, **kwargs):
+        pass
 
 
 # a mocked blissdata datastore replacing
@@ -195,6 +218,60 @@ class NXSWriterServiceTest(unittest.TestCase):
         self.assertEqual(ds.loaded_keys, ["scankey"])
         self.assertEqual(svc.get_status(), "NXSBlissWriter is STOPPED")
         self.assertEqual(svc.errors(), [])
+
+    # saving_requested test
+    # \brief It tests which scans are saved
+    def test_saving_requested(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        self.assertTrue(saving_requested({"filename": "/tmp/a.nxs"}))
+        self.assertTrue(
+            saving_requested({"save": True, "filename": "/tmp/a.nxs"}))
+        self.assertFalse(
+            saving_requested({"save": False, "filename": "/tmp/a.nxs"}))
+        self.assertFalse(
+            saving_requested({"save": None, "filename": "/tmp/a.nxs"}))
+        self.assertFalse(saving_requested({"save": True, "filename": None}))
+        self.assertFalse(saving_requested({"save": True}))
+        self.assertFalse(saving_requested({}))
+
+    # ScanWriter test
+    # \brief It tests that scans without requested saving are skipped
+    def test_scan_writer_skips_unsaved_scans(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        created = []
+
+        def create_nexus_file(scan, *args, **kwargs):
+            created.append(scan)
+
+        orig = NXSWriterServiceModule.create_nexus_file
+        NXSWriterServiceModule.create_nexus_file = create_nexus_file
+        try:
+            for info in [
+                    {"save": False, "filename": "/tmp/nxsbw_skip.nxs"},
+                    {"save": True, "filename": None},
+                    {"save": True}]:
+                sw = ScanWriter(
+                    MockPreparedScan(info), StreamSet(None), 0)
+                sw.run()
+                self.assertEqual(created, [])
+                self.assertFalse(sw.running)
+                self.assertFalse(sw.error)
+                self.assertEqual(sw.errors, [])
+
+            # a scan to save reaches the file creation
+            scan = MockPreparedScan(
+                {"save": True, "filename": "/tmp/nxsbw_skip.nxs"})
+            sw = ScanWriter(scan, StreamSet(None), 0)
+            sw.run()
+            self.assertEqual(created, [scan])
+            self.assertFalse(sw.running)
+            self.assertEqual(sw.errors, [])
+        finally:
+            NXSWriterServiceModule.create_nexus_file = orig
 
 
 if __name__ == '__main__':
