@@ -135,12 +135,31 @@ def saving_requested(scan_info):
     return bool(scan_info.get("filename"))
 
 
+def snapshot_value(snapshot, name, default=None):
+    """ provides the value of a snapshot element
+
+    :param snapshot: scan snapshot, i.e. ``scan.info["snapshot"]``
+    :type snapshot: :obj:`dict` <:obj:`str`, `any`>
+    :param name: element name, e.g. ``serialno``
+    :type name: :obj:`str`
+    :param default: value used when the element or its value is missing
+    :type default: `any`
+    :returns: element value
+    :rtype: `any`
+    """
+    element = snapshot.get(name) if hasattr(snapshot, "get") else None
+    if hasattr(element, "get") and "value" in element:
+        return element["value"]
+    return default
+
+
 def create_nexus_file(scan,
                       streams,
                       default_nexus_path="/scan{serialno}:NXentry/"
                       "instrument:NXinstrument/collection",
                       vmaps_shape_plugins=None,
-                      vds_plugins=None):
+                      vds_plugins=None,
+                      serialno_from_scan_number=False):
     """ open nexus file
 
     :param scan: blissdata scan
@@ -153,6 +172,10 @@ def create_nexus_file(scan,
     :type vmaps_shape_plugins: :obj:`list` <:obj:`str`>
     :param vds_plugins: vds plugins
     :type vds_plugins: :obj:`list` <:obj:`str`>
+    :param serialno_from_scan_number: use ``_<scan number>`` with 5 digits
+        as ``serialno`` when the scan snapshot does not provide it,
+        e.g. ``/scan_00012`` for Sardana scans as the NeXus file recorder
+    :type serialno_from_scan_number: :obj:`bool`
     :returns: nexus file object
     :rtype: :obj:`NXSFile`
     """
@@ -165,16 +188,13 @@ def create_nexus_file(scan,
         fdir.mkdir(parents=True)
 
     number = scan.number
-    serialno = ""
-    entryname = "entry"
-    snapshot = {}
-    si = scan.info
-    if "snapshot" in si:
-        snapshot = si["snapshot"]
-        if serialno in snapshot.keys() and "value" in snapshot["serialno"]:
-            serialno = snapshot["serialno"]["value"]
-        if entryname in snapshot.keys() and "value" in snapshot["entryname"]:
-            entryname = snapshot["entryname"]["value"]
+    snapshot = scan.info.get("snapshot") or {}
+    serialno = snapshot_value(snapshot, "serialno", None)
+    if serialno is None:
+        serialno = ""
+        if serialno_from_scan_number and number is not None:
+            serialno = "_%05i" % int(number)
+    entryname = snapshot_value(snapshot, "entryname", "entry")
 
     nxsfl = NXSFile(scan, fpath,
                     streams,

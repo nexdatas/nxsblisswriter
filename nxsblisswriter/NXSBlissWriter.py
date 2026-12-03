@@ -59,6 +59,10 @@ class NXSBlissWriter(Device):
         SaveRequestedScansOnly
             - write only scans requested with the SaveScan command
             - Type:'bool'
+        SerialNoFromScanNumber
+            - use _<scan number> as serialno of DefaultNeXusPath when
+              the scan snapshot has no serialno, e.g. for Sardana scans
+            - Type:'bool'
     """
 
     # -----------------
@@ -113,6 +117,14 @@ class NXSBlissWriter(Device):
         doc="write only scans requested with the SaveScan command, "
         "i.e. not all scans of the session"
     )
+
+    SerialNoFromScanNumber = device_property(
+        dtype='bool',
+        default_value=False,
+        doc="use _<scan number> with 5 digits as serialno of "
+        "DefaultNeXusPath when the scan snapshot has no serialno, "
+        "e.g. /scan_00012 for Sardana scans"
+    )
     # ----------
     # Attributes
     # ----------
@@ -139,7 +151,8 @@ class NXSBlissWriter(Device):
             self.VMapsShapePlugins,
             self.VDSPlugins,
             self,
-            requested_scans_only=self.SaveRequestedScansOnly
+            requested_scans_only=self.SaveRequestedScansOnly,
+            serialno_from_scan_number=self.SerialNoFromScanNumber
         )
         self.Start()
 

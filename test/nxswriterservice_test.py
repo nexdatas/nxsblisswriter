@@ -427,6 +427,33 @@ class NXSWriterServiceTest(unittest.TestCase):
         self.assertTrue(running.joined)
         self.assertFalse(running.running)
 
+    # SaveScan test
+    # \brief It tests that serialno_from_scan_number reaches the file
+    def test_save_scan_serialno_from_scan_number(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        calls = []
+
+        def create_nexus_file(scan, *args, **kwargs):
+            calls.append(args)
+
+        orig = NXSWriterServiceModule.create_nexus_file
+        NXSWriterServiceModule.create_nexus_file = create_nexus_file
+        self.addCleanup(
+            setattr, NXSWriterServiceModule, "create_nexus_file", orig)
+        for flag in [True, False]:
+            ds = MockDataStore()
+            svc = NXSWriterService(
+                self._NXSWriterServiceTest__url, "__all__", 0, datastore=ds,
+                serialno_from_scan_number=flag)
+            ds.scan = MockPreparedScan(
+                {"save": True, "filename": "/tmp/nxsbw_save.nxs"})
+            svc._NXSWriterService__running = True
+            self.assertTrue(svc.save_scan("scankey"))
+            svc.join_scans(stop=True)
+            self.assertEqual(calls[-1][-1], flag)
+
 
 if __name__ == '__main__':
     unittest.main()
