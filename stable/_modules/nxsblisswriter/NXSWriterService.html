@@ -4,10 +4,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>nxsblisswriter.NXSWriterService &#8212; nxsblisswriter 0.17.0 documentation</title>
+    <title>nxsblisswriter.NXSWriterService &#8212; nxsblisswriter 0.18.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="../../_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="../../_static/documentation_options.js?v=0c3dd48d"></script>
+    <script src="../../_static/documentation_options.js?v=ba2e7b09"></script>
     <script src="../../_static/doctools.js?v=9bcbadda"></script>
     <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="../../genindex.html" />
@@ -34,7 +34,7 @@
         </button>
         <a class="navbar-brand" href="../../index.html">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.17</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.18</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -109,6 +109,7 @@
       <li><a class="reference external" href="../../index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="../../index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="../../index/../../v0.18.0/index.html">v0.18.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.17.0/index.html">v0.17.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.16.0/index.html">v0.16.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.15.0/index.html">v0.15.0</a></li>
@@ -143,6 +144,7 @@
 
 <span class="sd">&quot;&quot;&quot; Provides the access to a database with NDTS configuration files &quot;&quot;&quot;</span>
 
+<span class="kn">import</span> <span class="nn">collections</span>
 <span class="kn">import</span> <span class="nn">weakref</span>
 <span class="kn">import</span> <span class="nn">time</span>
 <span class="kn">import</span> <span class="nn">threading</span>
@@ -157,7 +159,7 @@
     <span class="kn">from</span> <span class="nn">blissdata.redis_engine.exceptions</span> <span class="kn">import</span> <span class="n">EndOfStream</span>
     <span class="kn">from</span> <span class="nn">blissdata.redis_engine.exceptions</span> <span class="kn">import</span> <span class="n">NoScanAvailable</span>
 
-<span class="kn">from</span> <span class="nn">.NXSFile</span> <span class="kn">import</span> <span class="n">create_nexus_file</span>
+<span class="kn">from</span> <span class="nn">.NXSFile</span> <span class="kn">import</span> <span class="n">create_nexus_file</span><span class="p">,</span> <span class="n">saving_requested</span>
 <span class="kn">from</span> <span class="nn">.StreamSet</span> <span class="kn">import</span> <span class="n">StreamSet</span>
 
 
@@ -165,12 +167,17 @@
 <a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService">[docs]</a>
 <span class="k">class</span> <span class="nc">NXSWriterService</span><span class="p">:</span>
 
+    <span class="c1">#: (:obj:`int`) number of the last scan keys kept to avoid writing</span>
+    <span class="c1">#  scans twice</span>
+    <span class="n">MAX_WRITTEN_KEYS</span> <span class="o">=</span> <span class="mi">1000</span>
+
     <span class="k">def</span> <span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">redis_url</span><span class="p">,</span> <span class="n">session</span><span class="p">,</span> <span class="n">next_scan_timeout</span><span class="p">,</span>
                  <span class="n">default_nexus_path</span><span class="o">=</span><span class="s2">&quot;/scan</span><span class="si">{serialno}</span><span class="s2">:NXentry/&quot;</span>
                  <span class="s2">&quot;instrument:NXinstrument/collection&quot;</span><span class="p">,</span>
                  <span class="n">point_sleep_time</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span>
                  <span class="n">vmaps_shape_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">vds_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-                 <span class="n">server</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">datastore</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+                 <span class="n">server</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">datastore</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">requested_scans_only</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+                 <span class="n">serialno_from_scan_number</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot; constructor</span>
 
 <span class="sd">        :param redis_url: blissdata redis url</span>
@@ -194,6 +201,13 @@
 <span class="sd">                          It allows injecting a mocked blissdata datastore</span>
 <span class="sd">                          in tests.</span>
 <span class="sd">        :type datastore: :class:`blissdata.redis_engine.store.DataStore`</span>
+<span class="sd">        :param requested_scans_only: write only scans requested with</span>
+<span class="sd">                                     :meth:`save_scan`, i.e. do not write</span>
+<span class="sd">                                     the scans of the session</span>
+<span class="sd">        :type requested_scans_only: :obj:`bool`</span>
+<span class="sd">        :param serialno_from_scan_number: use the scan number as serialno</span>
+<span class="sd">                                          when the snapshot has no serialno</span>
+<span class="sd">        :type serialno_from_scan_number: :obj:`bool`</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="c1">#: (:class:`StreamSet` or :class:`tango.LatestDeviceImpl`) stream set</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span> <span class="o">=</span> <span class="n">StreamSet</span><span class="p">(</span><span class="n">weakref</span><span class="o">.</span><span class="n">ref</span><span class="p">(</span><span class="n">server</span><span class="p">)</span> <span class="k">if</span> <span class="n">server</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
@@ -226,6 +240,17 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">__error_lock</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
         <span class="c1">#: (:obj:`dict`&lt;:obj:`str`, :class:`ScanWriter`&gt;) scan writers</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__sws</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="c1">#: (:obj:`bool`) use the scan number as serialno by default</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__serialno_from_scan_number</span> <span class="o">=</span> <span class="n">serialno_from_scan_number</span>
+        <span class="c1">#: (:obj:`bool`) write only scans requested with save_scan</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__requested_scans_only</span> <span class="o">=</span> <span class="n">requested_scans_only</span>
+        <span class="c1">#: (:class:`collections.deque` &lt;:obj:`str`&gt;) keys of the last</span>
+        <span class="c1">#  scans which are written, i.e. which are not written again</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__written_keys</span> <span class="o">=</span> <span class="n">collections</span><span class="o">.</span><span class="n">deque</span><span class="p">(</span><span class="n">maxlen</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">MAX_WRITTEN_KEYS</span><span class="p">)</span>
+        <span class="c1">#: (:class:`threading.Lock`) lock of the scan writers</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__sws_lock</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
+        <span class="c1">#: (:class:`threading.Lock`) lock of the datastore creation</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__datastore_lock</span> <span class="o">=</span> <span class="n">threading</span><span class="o">.</span><span class="n">Lock</span><span class="p">()</span>
 
 <div class="viewcode-block" id="NXSWriterService.start">
 <a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.start">[docs]</a>
@@ -238,8 +263,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">__errors</span> <span class="o">=</span> <span class="p">[]</span>
 
         <span class="k">try</span><span class="p">:</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">__datastore</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">__datastore</span> <span class="o">=</span> <span class="n">DataStore</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__redis_url</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">__get_datastore</span><span class="p">()</span>
         <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">__error</span> <span class="o">=</span> <span class="kc">True</span>
             <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">__error_lock</span><span class="p">:</span>
@@ -255,24 +279,92 @@
                     <span class="p">)</span>
                 <span class="k">except</span> <span class="n">NoScanAvailable</span><span class="p">:</span>
                     <span class="k">continue</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">__requested_scans_only</span><span class="p">:</span>
+                    <span class="k">continue</span>
                 <span class="n">scan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__datastore</span><span class="o">.</span><span class="n">load_scan</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
                 <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">__session</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;__all__&quot;</span><span class="p">,</span> <span class="n">scan</span><span class="o">.</span><span class="n">session</span><span class="p">]:</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">join_scans</span><span class="p">()</span>
-                    <span class="n">sw</span> <span class="o">=</span> <span class="n">ScanWriter</span><span class="p">(</span>
-                        <span class="n">scan</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">__next_scan_timeout</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">__default_nexus_path</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">__point_sleep_time</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">__vmaps_shape_plugins</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">__vds_plugins</span><span class="p">,</span>
-                    <span class="p">)</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">__sws</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">sw</span>
-                    <span class="n">sw</span><span class="o">.</span><span class="n">start</span><span class="p">()</span>
-                    <span class="c1">#  self.write_scan(scan)</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">__write_scan</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">scan</span><span class="p">)</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">__error</span> <span class="o">=</span> <span class="kc">True</span>
                 <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">__error_lock</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">__errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span></div>
+
+
+    <span class="k">def</span> <span class="nf">__get_datastore</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; provides the blissdata datastore, created on the first call</span>
+
+<span class="sd">        :returns: blissdata datastore</span>
+<span class="sd">        :rtype: :class:`blissdata.redis_engine.store.DataStore`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">__datastore_lock</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">__datastore</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__datastore</span> <span class="o">=</span> <span class="n">DataStore</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__redis_url</span><span class="p">)</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">__datastore</span>
+
+    <span class="k">def</span> <span class="nf">__write_scan</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">scan</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; starts a scan writer unless the scan is already written</span>
+
+<span class="sd">        :param key: blissdata scan key</span>
+<span class="sd">        :type key: :obj:`str`</span>
+<span class="sd">        :param scan: blissdata scan</span>
+<span class="sd">        :type scan: :class:`Scan`</span>
+<span class="sd">        :returns: True if a new scan writer is started</span>
+<span class="sd">        :rtype: :obj:`bool`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">join_scans</span><span class="p">()</span>
+        <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">__sws_lock</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__written_keys</span><span class="p">:</span>
+                <span class="k">return</span> <span class="kc">False</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">__written_keys</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+            <span class="n">sw</span> <span class="o">=</span> <span class="n">ScanWriter</span><span class="p">(</span>
+                <span class="n">scan</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__next_scan_timeout</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__default_nexus_path</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__point_sleep_time</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__vmaps_shape_plugins</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__vds_plugins</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__serialno_from_scan_number</span><span class="p">,</span>
+            <span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">__sws</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">sw</span>
+            <span class="n">sw</span><span class="o">.</span><span class="n">start</span><span class="p">()</span>
+        <span class="k">return</span> <span class="kc">True</span>
+
+<div class="viewcode-block" id="NXSWriterService.save_scan">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.save_scan">[docs]</a>
+    <span class="k">def</span> <span class="nf">save_scan</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; requests writing of the given scan, e.g. by a Sardana scan saver</span>
+
+<span class="sd">        The scan is accepted when it is or will be written. The scan info</span>
+<span class="sd">        may be complete only when the scan is prepared, so a scan is refused</span>
+<span class="sd">        only if its current info sets ``save`` to false. The scan writer</span>
+<span class="sd">        skips the scan when saving is not requested by the prepared scan.</span>
+
+<span class="sd">        :param key: blissdata scan key</span>
+<span class="sd">        :type key: :obj:`str`</span>
+<span class="sd">        :returns: True if the scan is accepted</span>
+<span class="sd">        :rtype: :obj:`bool`</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">__running</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
+                <span class="s2">&quot;NXSWriterService::save_scan </span><span class="si">%s</span><span class="s2"> refused: &quot;</span>
+                <span class="s2">&quot;the service is not running&quot;</span> <span class="o">%</span> <span class="n">key</span><span class="p">)</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">scan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__get_datastore</span><span class="p">()</span><span class="o">.</span><span class="n">load_scan</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+            <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">__error_lock</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                <span class="s2">&quot;NXSWriterService::save_scan cannot load </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">e</span><span class="p">))</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">info</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">info</span> <span class="ow">or</span> <span class="p">{}</span>
+        <span class="k">if</span> <span class="s2">&quot;save&quot;</span> <span class="ow">in</span> <span class="n">info</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">info</span><span class="p">[</span><span class="s2">&quot;save&quot;</span><span class="p">]:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                <span class="s2">&quot;NXSWriterService::save_scan </span><span class="si">%s</span><span class="s2"> refused: &quot;</span>
+                <span class="s2">&quot;saving not requested&quot;</span> <span class="o">%</span> <span class="n">key</span><span class="p">)</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__write_scan</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">scan</span><span class="p">)</span>
+        <span class="k">return</span> <span class="kc">True</span></div>
 
 
 <div class="viewcode-block" id="NXSWriterService.join_scans">
@@ -283,15 +375,19 @@
 <span class="sd">        :param stop: stop all scans flag</span>
 <span class="sd">        :type stop: :obj:`bool`</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__sws</span><span class="o">.</span><span class="n">keys</span><span class="p">()):</span>
-            <span class="n">sw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__sws</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">stop</span><span class="p">:</span>
-                <span class="n">sw</span><span class="o">.</span><span class="n">running</span> <span class="o">=</span> <span class="kc">False</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">sw</span><span class="o">.</span><span class="n">running</span><span class="p">:</span>
-                <span class="k">if</span> <span class="n">sw</span><span class="o">.</span><span class="n">error</span><span class="p">:</span>
-                    <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">__error_lock</span><span class="p">:</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">__errors</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">sw</span><span class="o">.</span><span class="n">errors</span><span class="p">[:])</span>
-                <span class="n">sw</span><span class="o">.</span><span class="n">join</span><span class="p">()</span></div>
+        <span class="n">stopped</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">__sws_lock</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__sws</span><span class="o">.</span><span class="n">keys</span><span class="p">()):</span>
+                <span class="n">sw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__sws</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+                <span class="k">if</span> <span class="n">stop</span><span class="p">:</span>
+                    <span class="n">sw</span><span class="o">.</span><span class="n">running</span> <span class="o">=</span> <span class="kc">False</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">sw</span><span class="o">.</span><span class="n">running</span><span class="p">:</span>
+                    <span class="n">stopped</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__sws</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">key</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">sw</span> <span class="ow">in</span> <span class="n">stopped</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">sw</span><span class="o">.</span><span class="n">error</span><span class="p">:</span>
+                <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">__error_lock</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">__errors</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">sw</span><span class="o">.</span><span class="n">errors</span><span class="p">[:])</span>
+            <span class="n">sw</span><span class="o">.</span><span class="n">join</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="NXSWriterService.get_status">
@@ -336,7 +432,8 @@
                  <span class="n">default_nexus_path</span><span class="o">=</span><span class="s2">&quot;/scan</span><span class="si">{serialno}</span><span class="s2">:NXentry/&quot;</span>
                  <span class="s2">&quot;instrument:NXinstrument/collection&quot;</span><span class="p">,</span>
                  <span class="n">point_sleep_time</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span>
-                 <span class="n">vmaps_shape_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">vds_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+                 <span class="n">vmaps_shape_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">vds_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                 <span class="n">serialno_from_scan_number</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot; constructor</span>
 
 <span class="sd">        :param scan: blissdata redis url</span>
@@ -353,6 +450,9 @@
 <span class="sd">        :type vmaps_shape_plugins: :obj:`list` &lt;:obj:`str`&gt;</span>
 <span class="sd">        :param vds_plugins: vds plugins</span>
 <span class="sd">        :type vds_plugins: :obj:`list` &lt;:obj:`str`&gt;</span>
+<span class="sd">        :param serialno_from_scan_number: use the scan number as serialno</span>
+<span class="sd">                                          when the snapshot has no serialno</span>
+<span class="sd">        :type serialno_from_scan_number: :obj:`bool`</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">threading</span><span class="o">.</span><span class="n">Thread</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
         <span class="c1">#: (:class:`Scan`) blissdata scan</span>
@@ -373,6 +473,8 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">__vmaps_shape_plugins</span> <span class="o">=</span> <span class="n">vmaps_shape_plugins</span> <span class="ow">or</span> <span class="p">[]</span>
         <span class="c1">#: (:obj:`list` &lt;:obj:`str`&gt;) vds plugins</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__vds_plugins</span> <span class="o">=</span> <span class="n">vds_plugins</span> <span class="ow">or</span> <span class="p">[</span><span class="s2">&quot;lima&quot;</span><span class="p">,</span> <span class="s2">&quot;asapo_stream&quot;</span><span class="p">]</span>
+        <span class="c1">#: (:obj:`bool`) use the scan number as serialno by default</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__serialno_from_scan_number</span> <span class="o">=</span> <span class="n">serialno_from_scan_number</span>
         <span class="c1">#: (:obj:`list`&lt;:obj:`str`&gt;) error list</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">errors</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="c1">#: (:class:`threading.Lock`) threading lock</span>
@@ -385,10 +487,16 @@
 
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">running</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">nxsfl</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="k">while</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scan</span><span class="o">.</span><span class="n">state</span> <span class="o">&lt;</span> <span class="n">ScanState</span><span class="o">.</span><span class="n">PREPARED</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">running</span><span class="p">:</span>
                 <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__point_sleep_time</span><span class="p">)</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_scan</span><span class="o">.</span><span class="n">update</span><span class="p">()</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">saving_requested</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_scan</span><span class="o">.</span><span class="n">info</span><span class="p">):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                    <span class="s2">&quot;NXSWriterService::write_scan SKIP: </span><span class="si">%s</span><span class="s2"> &quot;</span>
+                    <span class="s2">&quot;(saving not requested)&quot;</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scan</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>
+                <span class="k">return</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
                 <span class="s2">&quot;NXSWriterService::write_scan CREATE FILE: </span><span class="si">%s</span><span class="s2">&quot;</span>
                 <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scan</span><span class="o">.</span><span class="n">number</span><span class="p">)</span>
@@ -398,7 +506,8 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">__default_nexus_path</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">__vmaps_shape_plugins</span><span class="p">,</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">__vds_plugins</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__vds_plugins</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__serialno_from_scan_number</span>
             <span class="p">)</span>
 
             <span class="k">if</span> <span class="n">nxsfl</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -447,12 +556,13 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">&quot;NXSWriterService::error </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span>
         <span class="k">finally</span><span class="p">:</span>
             <span class="k">try</span><span class="p">:</span>
-                <span class="n">nxsfl</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+                <span class="k">if</span> <span class="n">nxsfl</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">nxsfl</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">error_lock</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">&quot;NXSWriterService::error </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">))</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">running</span> <span class="o">=</span> <span class="kc">False</span></div>
+            <span class="bp">self</span><span class="o">.</span><span class="n">running</span> <span class="o">=</span> <span class="kc">False</span></div>
 </div>
 
 

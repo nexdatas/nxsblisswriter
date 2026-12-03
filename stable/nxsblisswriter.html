@@ -5,10 +5,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>nxsblisswriter package &#8212; nxsblisswriter 0.17.0 documentation</title>
+    <title>nxsblisswriter package &#8212; nxsblisswriter 0.18.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="_static/documentation_options.js?v=0c3dd48d"></script>
+    <script src="_static/documentation_options.js?v=ba2e7b09"></script>
     <script src="_static/doctools.js?v=9bcbadda"></script>
     <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="genindex.html" />
@@ -36,7 +36,7 @@
         </button>
         <a class="navbar-brand" href="index.html">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.17</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.18</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -119,6 +119,8 @@
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.XML_REPORT"><code class="docutils literal notranslate"><span class="pre">XML_REPORT</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.create_nexus_file"><code class="docutils literal notranslate"><span class="pre">create_nexus_file()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.first"><code class="docutils literal notranslate"><span class="pre">first()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.saving_requested"><code class="docutils literal notranslate"><span class="pre">saving_requested()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.snapshot_value"><code class="docutils literal notranslate"><span class="pre">snapshot_value()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#module-nxsblisswriter.Release">nxsblisswriter.Release module</a></li>
@@ -129,6 +131,9 @@
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.NextScanTimeout"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.NextScanTimeout</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.PointSleepTime"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.PointSleepTime</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.RedisUrl"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.RedisUrl</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveRequestedScansOnly"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SaveRequestedScansOnly</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveScan"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SaveScan()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SerialNoFromScanNumber"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SerialNoFromScanNumber</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Session"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Session</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Start"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Start()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Stop"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Stop()</span></code></a></li>
@@ -146,9 +151,11 @@
 </li>
 <li><a class="reference internal" href="#module-nxsblisswriter.NXSWriterService">nxsblisswriter.NXSWriterService module</a><ul>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService"><code class="docutils literal notranslate"><span class="pre">NXSWriterService</span></code></a><ul>
+<li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.MAX_WRITTEN_KEYS"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.MAX_WRITTEN_KEYS</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.errors"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.errors()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.get_status"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.get_status()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.join_scans"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.join_scans()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.save_scan"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.save_scan()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.start"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.start()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.stop"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.stop()</span></code></a></li>
 </ul>
@@ -249,6 +256,8 @@
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.XML_REPORT"><code class="docutils literal notranslate"><span class="pre">XML_REPORT</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.create_nexus_file"><code class="docutils literal notranslate"><span class="pre">create_nexus_file()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.first"><code class="docutils literal notranslate"><span class="pre">first()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.saving_requested"><code class="docutils literal notranslate"><span class="pre">saving_requested()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.snapshot_value"><code class="docutils literal notranslate"><span class="pre">snapshot_value()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#module-nxsblisswriter.Release">nxsblisswriter.Release module</a></li>
@@ -259,6 +268,9 @@
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.NextScanTimeout"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.NextScanTimeout</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.PointSleepTime"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.PointSleepTime</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.RedisUrl"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.RedisUrl</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveRequestedScansOnly"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SaveRequestedScansOnly</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveScan"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SaveScan()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SerialNoFromScanNumber"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SerialNoFromScanNumber</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Session"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Session</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Start"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Start()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Stop"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Stop()</span></code></a></li>
@@ -276,9 +288,11 @@
 </li>
 <li><a class="reference internal" href="#module-nxsblisswriter.NXSWriterService">nxsblisswriter.NXSWriterService module</a><ul>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService"><code class="docutils literal notranslate"><span class="pre">NXSWriterService</span></code></a><ul>
+<li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.MAX_WRITTEN_KEYS"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.MAX_WRITTEN_KEYS</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.errors"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.errors()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.get_status"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.get_status()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.join_scans"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.join_scans()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.save_scan"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.save_scan()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.start"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.start()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.stop"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.stop()</span></code></a></li>
 </ul>
@@ -305,6 +319,7 @@
       <li><a class="reference external" href="index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="index/../../v0.18.0/index.html">v0.18.0</a></li>
       <li><a class="reference external" href="index/../../v0.17.0/index.html">v0.17.0</a></li>
       <li><a class="reference external" href="index/../../v0.16.0/index.html">v0.16.0</a></li>
       <li><a class="reference external" href="index/../../v0.15.0/index.html">v0.15.0</a></li>
@@ -901,7 +916,7 @@ and reports skipped xml elements (python-pninexus &gt;= 3.7)</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="nxsblisswriter.NXSFile.create_nexus_file">
-<span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSFile.</span></span><span class="sig-name descname"><span class="pre">create_nexus_file</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scan</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">streams</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">default_nexus_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'/scan{serialno}:NXentry/instrument:NXinstrument/collection'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmaps_shape_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vds_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#create_nexus_file"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.create_nexus_file" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSFile.</span></span><span class="sig-name descname"><span class="pre">create_nexus_file</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scan</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">streams</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">default_nexus_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'/scan{serialno}:NXentry/instrument:NXinstrument/collection'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmaps_shape_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vds_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">serialno_from_scan_number</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#create_nexus_file"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.create_nexus_file" title="Link to this definition">¶</a></dt>
 <dd><p>open nexus file</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -911,6 +926,9 @@ and reports skipped xml elements (python-pninexus &gt;= 3.7)</p>
 <li><p><strong>default_nexus_path</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – default nexus path</p></li>
 <li><p><strong>vmaps_shape_plugins</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;) – vmaps_shape plugins</p></li>
 <li><p><strong>vds_plugins</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;) – vds plugins</p></li>
+<li><p><strong>serialno_from_scan_number</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a>) – use <code class="docutils literal notranslate"><span class="pre">_&lt;scan</span> <span class="pre">number&gt;</span></code> with 5 digits
+as <code class="docutils literal notranslate"><span class="pre">serialno</span></code> when the scan snapshot does not provide it,
+e.g. <code class="docutils literal notranslate"><span class="pre">/scan_00012</span></code> for Sardana scans as the NeXus file recorder</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -932,6 +950,47 @@ and reports skipped xml elements (python-pninexus &gt;= 3.7)</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p>first element of the array</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.saving_requested">
+<span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSFile.</span></span><span class="sig-name descname"><span class="pre">saving_requested</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scan_info</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#saving_requested"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.saving_requested" title="Link to this definition">¶</a></dt>
+<dd><p>checks if the publisher requests saving of the scan</p>
+<p>Scans published with <code class="docutils literal notranslate"><span class="pre">save</span></code> set to false, e.g. Sardana scans with
+disabled NeXus saving, or without <code class="docutils literal notranslate"><span class="pre">filename</span></code> are not saved.
+Scans without <code class="docutils literal notranslate"><span class="pre">save</span></code> are saved if <code class="docutils literal notranslate"><span class="pre">filename</span></code> is given.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>scan_info</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>, <cite>any</cite>&gt;) – blissdata scan info</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if the scan should be saved</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.snapshot_value">
+<span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSFile.</span></span><span class="sig-name descname"><span class="pre">snapshot_value</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">snapshot</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">default</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#snapshot_value"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.snapshot_value" title="Link to this definition">¶</a></dt>
+<dd><p>provides the value of a snapshot element</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>snapshot</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#dict" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">dict</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>, <cite>any</cite>&gt;) – scan snapshot, i.e. <code class="docutils literal notranslate"><span class="pre">scan.info[&quot;snapshot&quot;]</span></code></p></li>
+<li><p><strong>name</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – element name, e.g. <code class="docutils literal notranslate"><span class="pre">serialno</span></code></p></li>
+<li><p><strong>default</strong> (<cite>any</cite>) – value used when the element or its value is missing</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>element value</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><cite>any</cite></p>
 </dd>
 </dl>
 </dd></dl>
@@ -985,6 +1044,22 @@ by NXSDataWriter</p>
 <li><p>Type:’DevVarStringArray’</p></li>
 </ul>
 </dd>
+<dt>VDSPlugins</dt><dd><ul>
+<li><p>list of VDS plugins</p></li>
+<li><p>Type:’DevVarStringArray’</p></li>
+</ul>
+</dd>
+<dt>SaveRequestedScansOnly</dt><dd><ul>
+<li><p>write only scans requested with the SaveScan command</p></li>
+<li><p>Type:’bool’</p></li>
+</ul>
+</dd>
+<dt>SerialNoFromScanNumber</dt><dd><ul>
+<li><p>use _&lt;scan number&gt; as serialno of DefaultNeXusPath when
+the scan snapshot has no serialno, e.g. for Sardana scans</p></li>
+<li><p>Type:’bool’</p></li>
+</ul>
+</dd>
 </dl>
 </dd>
 </dl>
@@ -1018,6 +1093,38 @@ by NXSDataWriter</p>
 <dt class="sig sig-object py" id="nxsblisswriter.NXSBlissWriter.NXSBlissWriter.RedisUrl">
 <span class="sig-name descname"><span class="pre">RedisUrl</span></span><a class="headerlink" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.RedisUrl" title="Link to this definition">¶</a></dt>
 <dd><p>Blissdata redis url</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveRequestedScansOnly">
+<span class="sig-name descname"><span class="pre">SaveRequestedScansOnly</span></span><a class="headerlink" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveRequestedScansOnly" title="Link to this definition">¶</a></dt>
+<dd><p>write only scans requested with the SaveScan command, i.e. not all scans of the session</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveScan">
+<span class="sig-name descname"><span class="pre">SaveScan</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scan_key</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSBlissWriter.html#NXSBlissWriter.SaveScan"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveScan" title="Link to this definition">¶</a></dt>
+<dd><dl class="simple">
+<dt>requests writing of the given blissdata scan,</dt><dd><p>e.g. by a Sardana scan saver</p>
+</dd>
+</dl>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>scan_key</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – blissdata scan key</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if the scan is accepted</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SerialNoFromScanNumber">
+<span class="sig-name descname"><span class="pre">SerialNoFromScanNumber</span></span><a class="headerlink" href="#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SerialNoFromScanNumber" title="Link to this definition">¶</a></dt>
+<dd><p>use _&lt;scan number&gt; with 5 digits as serialno of DefaultNeXusPath when the scan snapshot has no serialno, e.g. /scan_00012 for Sardana scans</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -1129,7 +1236,7 @@ of the default behaviour does not fullfill the needs.</p>
 <p>Provides the access to a database with NDTS configuration files</p>
 <dl class="py class">
 <dt class="sig sig-object py" id="nxsblisswriter.NXSWriterService.NXSWriterService">
-<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSWriterService.</span></span><span class="sig-name descname"><span class="pre">NXSWriterService</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">redis_url</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">session</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">next_scan_timeout</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">default_nexus_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'/scan{serialno}:NXentry/instrument:NXinstrument/collection'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">point_sleep_time</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmaps_shape_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vds_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">server</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">datastore</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSWriterService.html#NXSWriterService"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSWriterService.NXSWriterService" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSWriterService.</span></span><span class="sig-name descname"><span class="pre">NXSWriterService</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">redis_url</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">session</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">next_scan_timeout</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">default_nexus_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'/scan{serialno}:NXentry/instrument:NXinstrument/collection'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">point_sleep_time</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmaps_shape_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vds_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">server</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">datastore</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">requested_scans_only</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">serialno_from_scan_number</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSWriterService.html#NXSWriterService"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSWriterService.NXSWriterService" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference external" href="https://docs.python.org/3.5/library/functions.html#object" title="(in Python v3.5)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
 <p>constructor</p>
 <dl class="field-list simple">
@@ -1147,9 +1254,19 @@ of the default behaviour does not fullfill the needs.</p>
 used instead of creating one from <code class="docutils literal notranslate"><span class="pre">redis_url</span></code>.
 It allows injecting a mocked blissdata datastore
 in tests.</p></li>
+<li><p><strong>requested_scans_only</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a>) – write only scans requested with
+<a class="reference internal" href="#nxsblisswriter.NXSWriterService.NXSWriterService.save_scan" title="nxsblisswriter.NXSWriterService.NXSWriterService.save_scan"><code class="xref py py-meth docutils literal notranslate"><span class="pre">save_scan()</span></code></a>, i.e. do not write
+the scans of the session</p></li>
+<li><p><strong>serialno_from_scan_number</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a>) – use the scan number as serialno
+when the snapshot has no serialno</p></li>
 </ul>
 </dd>
 </dl>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSWriterService.NXSWriterService.MAX_WRITTEN_KEYS">
+<span class="sig-name descname"><span class="pre">MAX_WRITTEN_KEYS</span></span><em class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1000</span></em><a class="headerlink" href="#nxsblisswriter.NXSWriterService.NXSWriterService.MAX_WRITTEN_KEYS" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="nxsblisswriter.NXSWriterService.NXSWriterService.errors">
 <span class="sig-name descname"><span class="pre">errors</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSWriterService.html#NXSWriterService.errors"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSWriterService.NXSWriterService.errors" title="Link to this definition">¶</a></dt>
@@ -1174,6 +1291,27 @@ in tests.</p></li>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSWriterService.NXSWriterService.save_scan">
+<span class="sig-name descname"><span class="pre">save_scan</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSWriterService.html#NXSWriterService.save_scan"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSWriterService.NXSWriterService.save_scan" title="Link to this definition">¶</a></dt>
+<dd><p>requests writing of the given scan, e.g. by a Sardana scan saver</p>
+<p>The scan is accepted when it is or will be written. The scan info
+may be complete only when the scan is prepared, so a scan is refused
+only if its current info sets <code class="docutils literal notranslate"><span class="pre">save</span></code> to false. The scan writer
+skips the scan when saving is not requested by the prepared scan.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>key</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>) – blissdata scan key</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if the scan is accepted</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="nxsblisswriter.NXSWriterService.NXSWriterService.start">
 <span class="sig-name descname"><span class="pre">start</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSWriterService.html#NXSWriterService.start"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSWriterService.NXSWriterService.start" title="Link to this definition">¶</a></dt>
 <dd><p>start writer service</p>
@@ -1189,7 +1327,7 @@ in tests.</p></li>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="nxsblisswriter.NXSWriterService.ScanWriter">
-<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSWriterService.</span></span><span class="sig-name descname"><span class="pre">ScanWriter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scan</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">streams</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">next_scan_timeout</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">default_nexus_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'/scan{serialno}:NXentry/instrument:NXinstrument/collection'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">point_sleep_time</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmaps_shape_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vds_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSWriterService.html#ScanWriter"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSWriterService.ScanWriter" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-prename descclassname"><span class="pre">nxsblisswriter.NXSWriterService.</span></span><span class="sig-name descname"><span class="pre">ScanWriter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scan</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">streams</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">next_scan_timeout</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">default_nexus_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'/scan{serialno}:NXentry/instrument:NXinstrument/collection'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">point_sleep_time</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vmaps_shape_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vds_plugins</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">serialno_from_scan_number</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSWriterService.html#ScanWriter"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSWriterService.ScanWriter" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference external" href="https://docs.python.org/3.5/library/threading.html#threading.Thread" title="(in Python v3.5)"><code class="xref py py-class docutils literal notranslate"><span class="pre">Thread</span></code></a></p>
 <p>constructor</p>
 <dl class="field-list simple">
@@ -1202,6 +1340,8 @@ in tests.</p></li>
 <li><p><strong>point_sleep_time</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#float" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">float</span></code></a>) – sleep time between write point calls</p></li>
 <li><p><strong>vmaps_shape_plugins</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;) – vmaps_shape plugins</p></li>
 <li><p><strong>vds_plugins</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#list" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">list</span></code></a> &lt;<a class="reference external" href="https://docs.python.org/3.5/library/stdtypes.html#str" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">str</span></code></a>&gt;) – vds plugins</p></li>
+<li><p><strong>serialno_from_scan_number</strong> (<a class="reference external" href="https://docs.python.org/3.5/library/functions.html#bool" title="(in Python v3.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">bool</span></code></a>) – use the scan number as serialno
+when the snapshot has no serialno</p></li>
 </ul>
 </dd>
 </dl>

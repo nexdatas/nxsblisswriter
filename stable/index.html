@@ -5,10 +5,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Welcome to NeXuS BlissData Writer’s documentation! &#8212; nxsblisswriter 0.17.0 documentation</title>
+    <title>Welcome to NeXuS BlissData Writer’s documentation! &#8212; nxsblisswriter 0.18.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="_static/documentation_options.js?v=0c3dd48d"></script>
+    <script src="_static/documentation_options.js?v=ba2e7b09"></script>
     <script src="_static/doctools.js?v=9bcbadda"></script>
     <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="genindex.html" />
@@ -36,7 +36,7 @@
         </button>
         <a class="navbar-brand" href="#">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.17</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.18</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -147,6 +147,7 @@
       <li><a class="reference external" href="index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="index/../../v0.18.0/index.html">v0.18.0</a></li>
       <li><a class="reference external" href="index/../../v0.17.0/index.html">v0.17.0</a></li>
       <li><a class="reference external" href="index/../../v0.16.0/index.html">v0.16.0</a></li>
       <li><a class="reference external" href="index/../../v0.15.0/index.html">v0.15.0</a></li>
@@ -290,6 +291,8 @@ by NXSDataWriter tango server</p>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.XML_REPORT"><code class="docutils literal notranslate"><span class="pre">XML_REPORT</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.create_nexus_file"><code class="docutils literal notranslate"><span class="pre">create_nexus_file()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.first"><code class="docutils literal notranslate"><span class="pre">first()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.saving_requested"><code class="docutils literal notranslate"><span class="pre">saving_requested()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.snapshot_value"><code class="docutils literal notranslate"><span class="pre">snapshot_value()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="nxsblisswriter.html#module-nxsblisswriter.Release">nxsblisswriter.Release module</a></li>
@@ -300,6 +303,9 @@ by NXSDataWriter tango server</p>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.NextScanTimeout"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.NextScanTimeout</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.PointSleepTime"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.PointSleepTime</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.RedisUrl"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.RedisUrl</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveRequestedScansOnly"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SaveRequestedScansOnly</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SaveScan"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SaveScan()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SerialNoFromScanNumber"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.SerialNoFromScanNumber</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Session"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Session</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Start"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Start()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Stop"><code class="docutils literal notranslate"><span class="pre">NXSBlissWriter.Stop()</span></code></a></li>
@@ -317,9 +323,11 @@ by NXSDataWriter tango server</p>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="nxsblisswriter.html#module-nxsblisswriter.NXSWriterService">nxsblisswriter.NXSWriterService module</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService"><code class="docutils literal notranslate"><span class="pre">NXSWriterService</span></code></a><ul>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.MAX_WRITTEN_KEYS"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.MAX_WRITTEN_KEYS</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.errors"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.errors()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.get_status"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.get_status()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.join_scans"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.join_scans()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.save_scan"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.save_scan()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.start"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.start()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.stop"><code class="docutils literal notranslate"><span class="pre">NXSWriterService.stop()</span></code></a></li>
 </ul>

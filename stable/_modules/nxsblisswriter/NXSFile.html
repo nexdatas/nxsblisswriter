@@ -4,10 +4,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>nxsblisswriter.NXSFile &#8212; nxsblisswriter 0.17.0 documentation</title>
+    <title>nxsblisswriter.NXSFile &#8212; nxsblisswriter 0.18.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="../../_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="../../_static/documentation_options.js?v=0c3dd48d"></script>
+    <script src="../../_static/documentation_options.js?v=ba2e7b09"></script>
     <script src="../../_static/doctools.js?v=9bcbadda"></script>
     <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="../../genindex.html" />
@@ -34,7 +34,7 @@
         </button>
         <a class="navbar-brand" href="../../index.html">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.17</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.18</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -109,6 +109,7 @@
       <li><a class="reference external" href="../../index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="../../index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="../../index/../../v0.18.0/index.html">v0.18.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.17.0/index.html">v0.17.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.16.0/index.html">v0.16.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.15.0/index.html">v0.15.0</a></li>
@@ -245,6 +246,47 @@
 
 
 
+<div class="viewcode-block" id="saving_requested">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.saving_requested">[docs]</a>
+<span class="k">def</span> <span class="nf">saving_requested</span><span class="p">(</span><span class="n">scan_info</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot; checks if the publisher requests saving of the scan</span>
+
+<span class="sd">    Scans published with ``save`` set to false, e.g. Sardana scans with</span>
+<span class="sd">    disabled NeXus saving, or without ``filename`` are not saved.</span>
+<span class="sd">    Scans without ``save`` are saved if ``filename`` is given.</span>
+
+<span class="sd">    :param scan_info: blissdata scan info</span>
+<span class="sd">    :type scan_info: :obj:`dict` &lt;:obj:`str`, `any`&gt;</span>
+<span class="sd">    :returns: True if the scan should be saved</span>
+<span class="sd">    :rtype: :obj:`bool`</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="s2">&quot;save&quot;</span> <span class="ow">in</span> <span class="n">scan_info</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">scan_info</span><span class="p">[</span><span class="s2">&quot;save&quot;</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">scan_info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;filename&quot;</span><span class="p">))</span></div>
+
+
+
+<div class="viewcode-block" id="snapshot_value">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.snapshot_value">[docs]</a>
+<span class="k">def</span> <span class="nf">snapshot_value</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot; provides the value of a snapshot element</span>
+
+<span class="sd">    :param snapshot: scan snapshot, i.e. ``scan.info[&quot;snapshot&quot;]``</span>
+<span class="sd">    :type snapshot: :obj:`dict` &lt;:obj:`str`, `any`&gt;</span>
+<span class="sd">    :param name: element name, e.g. ``serialno``</span>
+<span class="sd">    :type name: :obj:`str`</span>
+<span class="sd">    :param default: value used when the element or its value is missing</span>
+<span class="sd">    :type default: `any`</span>
+<span class="sd">    :returns: element value</span>
+<span class="sd">    :rtype: `any`</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">element</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="s2">&quot;get&quot;</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="s2">&quot;get&quot;</span><span class="p">)</span> <span class="ow">and</span> <span class="s2">&quot;value&quot;</span> <span class="ow">in</span> <span class="n">element</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">element</span><span class="p">[</span><span class="s2">&quot;value&quot;</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">default</span></div>
+
+
+
 <div class="viewcode-block" id="create_nexus_file">
 <a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.create_nexus_file">[docs]</a>
 <span class="k">def</span> <span class="nf">create_nexus_file</span><span class="p">(</span><span class="n">scan</span><span class="p">,</span>
@@ -252,7 +294,8 @@
                       <span class="n">default_nexus_path</span><span class="o">=</span><span class="s2">&quot;/scan</span><span class="si">{serialno}</span><span class="s2">:NXentry/&quot;</span>
                       <span class="s2">&quot;instrument:NXinstrument/collection&quot;</span><span class="p">,</span>
                       <span class="n">vmaps_shape_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-                      <span class="n">vds_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+                      <span class="n">vds_plugins</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                      <span class="n">serialno_from_scan_number</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot; open nexus file</span>
 
 <span class="sd">    :param scan: blissdata scan</span>
@@ -265,6 +308,10 @@
 <span class="sd">    :type vmaps_shape_plugins: :obj:`list` &lt;:obj:`str`&gt;</span>
 <span class="sd">    :param vds_plugins: vds plugins</span>
 <span class="sd">    :type vds_plugins: :obj:`list` &lt;:obj:`str`&gt;</span>
+<span class="sd">    :param serialno_from_scan_number: use ``_&lt;scan number&gt;`` with 5 digits</span>
+<span class="sd">        as ``serialno`` when the scan snapshot does not provide it,</span>
+<span class="sd">        e.g. ``/scan_00012`` for Sardana scans as the NeXus file recorder</span>
+<span class="sd">    :type serialno_from_scan_number: :obj:`bool`</span>
 <span class="sd">    :returns: nexus file object</span>
 <span class="sd">    :rtype: :obj:`NXSFile`</span>
 <span class="sd">    &quot;&quot;&quot;</span>
@@ -277,16 +324,13 @@
         <span class="n">fdir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
     <span class="n">number</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">number</span>
-    <span class="n">serialno</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span>
-    <span class="n">entryname</span> <span class="o">=</span> <span class="s2">&quot;entry&quot;</span>
-    <span class="n">snapshot</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="n">si</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">info</span>
-    <span class="k">if</span> <span class="s2">&quot;snapshot&quot;</span> <span class="ow">in</span> <span class="n">si</span><span class="p">:</span>
-        <span class="n">snapshot</span> <span class="o">=</span> <span class="n">si</span><span class="p">[</span><span class="s2">&quot;snapshot&quot;</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">serialno</span> <span class="ow">in</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span> <span class="ow">and</span> <span class="s2">&quot;value&quot;</span> <span class="ow">in</span> <span class="n">snapshot</span><span class="p">[</span><span class="s2">&quot;serialno&quot;</span><span class="p">]:</span>
-            <span class="n">serialno</span> <span class="o">=</span> <span class="n">snapshot</span><span class="p">[</span><span class="s2">&quot;serialno&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">]</span>
-        <span class="k">if</span> <span class="n">entryname</span> <span class="ow">in</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span> <span class="ow">and</span> <span class="s2">&quot;value&quot;</span> <span class="ow">in</span> <span class="n">snapshot</span><span class="p">[</span><span class="s2">&quot;entryname&quot;</span><span class="p">]:</span>
-            <span class="n">entryname</span> <span class="o">=</span> <span class="n">snapshot</span><span class="p">[</span><span class="s2">&quot;entryname&quot;</span><span class="p">][</span><span class="s2">&quot;value&quot;</span><span class="p">]</span>
+    <span class="n">snapshot</span> <span class="o">=</span> <span class="n">scan</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;snapshot&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+    <span class="n">serialno</span> <span class="o">=</span> <span class="n">snapshot_value</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="s2">&quot;serialno&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">serialno</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">serialno</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span>
+        <span class="k">if</span> <span class="n">serialno_from_scan_number</span> <span class="ow">and</span> <span class="n">number</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">serialno</span> <span class="o">=</span> <span class="s2">&quot;_</span><span class="si">%05i</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="nb">int</span><span class="p">(</span><span class="n">number</span><span class="p">)</span>
+    <span class="n">entryname</span> <span class="o">=</span> <span class="n">snapshot_value</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="s2">&quot;entryname&quot;</span><span class="p">,</span> <span class="s2">&quot;entry&quot;</span><span class="p">)</span>
 
     <span class="n">nxsfl</span> <span class="o">=</span> <span class="n">NXSFile</span><span class="p">(</span><span class="n">scan</span><span class="p">,</span> <span class="n">fpath</span><span class="p">,</span>
                     <span class="n">streams</span><span class="p">,</span>
