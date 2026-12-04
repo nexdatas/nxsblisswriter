@@ -35,7 +35,13 @@ from nxsblisswriter.H5Map import (
     select_h5map,
     item_paths,
 )
-from nxsblisswriter.NXSFile import create_nexus_file
+from nxsblisswriter.NXSFile import (
+    create_nexus_file,
+    NXSFile,
+    RawEvents,
+    reference_source,
+    reference_vmap,
+)
 
 try:
     from blissdata.exceptions import EndOfStream
@@ -109,6 +115,72 @@ class FakeStreams(object):
 
     def debug(self, msg, *args):
         pass
+
+
+class FakeRefCursor(object):
+    """ raw event cursor replacement returning one chunk per read
+    """
+
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+
+    def read(self, block=True, timeout=0, last_only=False):
+        if not self.chunks:
+            raise EndOfStream("end")
+        return FakeData(self.chunks.pop(0))
+
+
+class FakeRefStream(object):
+    """ sardana_ref stream of a missing blissdata plugin,
+    i.e. its data, dtype and shape cannot be read
+    """
+
+    def __init__(self, chunks, info):
+        self.chunks = chunks
+        self.info = info
+        self.plugin = "sardana_ref"
+
+    @property
+    def dtype(self):
+        raise Exception("missing plugin")
+
+    @property
+    def shape(self):
+        raise Exception("missing plugin")
+
+    def cursor(self):
+        raise Exception("missing plugin")
+
+
+class FakeEventStream(object):
+    """ low level blissdata event stream replacement with expired events
+    """
+
+    def __init__(self, events, expired=0, chunk=2):
+        self.events = events
+        self.expired = expired
+        self.chunk = chunk
+        self._data_store = None
+
+    def _read_next(self, index, timeout, count):
+        index = max(index, self.expired)
+        data = self.events[index:index + min(count, self.chunk)]
+        eos = index + len(data) >= len(self.events)
+        return index, data, eos
+
+
+class FakePluginStream(object):
+    """ high level stream replacement with an event stream
+    """
+
+    def __init__(self, event_stream):
+        self.event_stream = event_stream
+
+
+def fake_raw_cursor(stream):
+    """ raw cursor of FakeRefStream
+    """
+    return FakeRefCursor(stream.chunks)
 
 
 def b64(array):
@@ -514,6 +586,211 @@ class H5MapFileTest(unittest.TestCase):
             fl.close()
         self.assertEqual(
             [m for m in self.streams.messages if m[0] == "error"], [])
+
+    def test_reference_source(self):
+        ev = {"index": 2, "filename": "h5file:///d/a.h5::/data",
+              "file_path": "/d/a.h5", "data_path": "/data",
+              "data_index": None}
+        self.assertEqual(reference_source(ev), ("/d/a.h5", "/data", None))
+        # stacked dataset, by data_index or by the event index
+        ev = {"index": 2, "file_path": "/d/a.h5", "data_path": "/data",
+              "data_index": 5}
+        self.assertEqual(reference_source(ev), ("/d/a.h5", "/data", 5))
+        ev = {"index": 2}
+        self.assertEqual(
+            reference_source(ev, {"file_path": "/d/s.h5",
+                                  "data_path": "/entry/data"}),
+            ("/d/s.h5", "/entry/data", 2))
+        # one dataset per frame
+        ev = {"index": 3, "file_path": "/d/a.h5",
+              "data_path": "/frame_{index}", "data_index": None}
+        self.assertEqual(reference_source(ev),
+                         ("/d/a.h5", "/frame_3", None))
+        ev["data_index"] = 7
+        self.assertEqual(reference_source(ev),
+                         ("/d/a.h5", "/frame_7", None))
+        # no HDF5 references
+        for ev in [{}, None, {"index": 0},
+                   {"index": 0, "filename": "file:///d/a.tiff",
+                    "file_path": "/d/a.tiff", "data_index": None},
+                   {"index": 0, "filename": "file:///d/a.h5",
+                    "file_path": "/d/a.h5", "data_path": "/data"}]:
+            self.assertEqual(reference_source(ev), None, ev)
+
+    def test_raw_events(self):
+        events = [{"index": i, "file_path": "/d/%s.h5" % i}
+                  for i in range(5)]
+        cursor = RawEvents(
+            FakePluginStream(FakeEventStream(events, expired=1))).cursor()
+        read = []
+        with self.assertRaises(EndOfStream):
+            for _ in range(10):
+                view = cursor.read(block=False)
+                if view is not None:
+                    read.extend(view.get_data())
+        # the expired event is None
+        self.assertEqual(read, [None] + events[1:])
+
+    def test_reference_vmap(self):
+        vmap = reference_vmap(2, ("/d/a.h5", "/data", None), [4, 3, 2])
+        self.assertEqual(vmap["filename"], "/d/a.h5")
+        self.assertEqual(vmap["path"], "/data")
+        self.assertEqual(vmap["view"]["dataspace"]["shape"], [4, 3, 2])
+        self.assertEqual(vmap["view"]["selection"]["offset"], [2, 0, 0])
+        self.assertEqual(vmap["view"]["selection"]["block"], [1, 3, 2])
+        self.assertEqual(vmap["sourceview"]["dataspace"]["shape"], [3, 2])
+        self.assertTrue("selection" not in vmap["sourceview"])
+        vmap = reference_vmap(1, ("/d/s.h5", "/data", 5), [4, 3, 2])
+        self.assertEqual(vmap["sourceview"]["dataspace"]["shape"],
+                         [6, 3, 2])
+        self.assertEqual(vmap["sourceview"]["selection"]["offset"],
+                         [5, 0, 0])
+
+    def ref_scan(self, events, info=None, chunks=None):
+        """ creates a scan with mot01 and a sardana_ref stream twod
+        """
+        h5map = {"type": "group", "children": {"entry": {
+            "type": "group", "attributes": {"NX_class": "NXentry"},
+            "children": {
+                "mot01": {"type": "stream", "stream": "mot01"},
+                "twod": {"type": "dataset",
+                         "value": {"type": "stream", "stream": "twod"},
+                         "attributes": {"units": "counts"}},
+                "data": {"type": "group",
+                         "attributes": {"NX_class": "NXdata"},
+                         "children": {
+                             "twod": {"type": "stream",
+                                      "stream": "twod"}}},
+            }}}}
+        nb = len(events)
+        streams = {
+            "mot01": FakeStream([np.arange(nb, dtype="float64")]),
+            "twod": FakeRefStream(
+                chunks or [events],
+                info or {"dtype": "float64", "shape": [3, 2],
+                         "plugin": "sardana_ref"}),
+        }
+        return self.scan(h5map=h5map, streams=streams)
+
+    def write_ref_scan(self, scan):
+        original = NXSFile.raw_cursor
+        NXSFile.raw_cursor = classmethod(lambda cls, st: fake_raw_cursor(st))
+        try:
+            nxfl = create_nexus_file(scan, self.streams)
+            nxfl.prepareChannels()
+            with self.assertRaises(EndOfStream):
+                for _ in range(5):
+                    nxfl._NXSFile__last_write_time = 0
+                    nxfl.write_scan_points()
+            nxfl.write_final_snapshot()
+            nxfl.close()
+        finally:
+            NXSFile.raw_cursor = original
+
+    def frames(self, nb, dtype="uint16"):
+        return [np.full([3, 2], 10 * (i + 1), dtype=dtype) + np.arange(
+            6, dtype=dtype).reshape(3, 2) for i in range(nb)]
+
+    def test_reference_vds(self):
+        import h5py
+        frames = self.frames(5)
+        events = []
+        # one frame per file, i.e. a per-point sardana ValueRefPattern
+        for i in range(2):
+            fname = os.path.join(self.tdir, "img_%05d.h5" % i)
+            with h5py.File(fname, "w") as fl:
+                fl["data"] = frames[i]
+            events.append({"index": i,
+                           "filename": "h5file://%s::/data" % fname,
+                           "file_path": fname, "data_path": "/data",
+                           "data_index": None})
+        # no data of the point
+        events.append({})
+        # a stacked dataset
+        stacked = os.path.join(self.tdir, "stacked.h5")
+        with h5py.File(stacked, "w") as fl:
+            fl["entry/data"] = np.stack([frames[3], frames[0]])
+            fl["frame_4"] = frames[4]
+        events.append({"index": 3, "file_path": stacked,
+                       "data_path": "/entry/data", "data_index": 0})
+        # one dataset per frame
+        events.append({"index": 4, "file_path": stacked,
+                       "data_path": "/frame_{index}", "data_index": None})
+
+        # references in two chunks, a frame dtype unknown to the stream
+        self.write_ref_scan(
+            self.ref_scan(events, chunks=[events[:2], events[2:]]))
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+        self.assertTrue(any("frames are uint16 [3, 2]" in m[1]
+                            for m in self.streams.messages))
+        with h5py.File(self.fname, "r") as fl:
+            vds = fl["entry/twod"]
+            self.assertTrue(vds.is_virtual)
+            self.assertEqual(vds.shape, (5, 3, 2))
+            self.assertEqual(vds.dtype, np.dtype("uint16"))
+            self.assertEqual(vds.attrs["units"], "counts")
+            for i in [0, 1, 3, 4]:
+                self.assertEqual(vds[i].tolist(), frames[i].tolist(), i)
+            # fill value
+            self.assertEqual(vds[2].tolist(), [[0, 0]] * 3)
+            # the second location is a link
+            self.assertEqual(fl["entry/data/twod"][4].tolist(),
+                             frames[4].tolist())
+            self.assertEqual(fl["entry/mot01"][...].tolist(),
+                             [0.0, 1.0, 2.0, 3.0, 4.0])
+
+    def test_reference_vds_missing_files(self):
+        import h5py
+        events = [{"index": i,
+                   "filename": "h5file:///nonexisting/img_%d.h5::/data" % i,
+                   "file_path": "/nonexisting/img_%d.h5" % i,
+                   "data_path": "/data", "data_index": None}
+                  for i in range(3)]
+        self.write_ref_scan(self.ref_scan(
+            events, info={"dtype": "int32", "shape": [3, 2]}))
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+        with h5py.File(self.fname, "r") as fl:
+            vds = fl["entry/twod"]
+            self.assertTrue(vds.is_virtual)
+            # dtype and shape of the stream info
+            self.assertEqual(vds.shape, (3, 3, 2))
+            self.assertEqual(vds.dtype, np.dtype("int32"))
+            self.assertEqual(
+                sorted(src.file_name for src in vds.virtual_sources()),
+                ["/nonexisting/img_%d.h5" % i for i in range(3)])
+
+    def test_reference_strings(self):
+        import h5py
+        events = [{"index": i,
+                   "filename": "file:///data/img_%05d.tiff" % i,
+                   "file_path": "/data/img_%05d.tiff" % i,
+                   "data_index": None}
+                  for i in range(3)]
+        self.write_ref_scan(self.ref_scan(events))
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+        with h5py.File(self.fname, "r") as fl:
+            ds = fl["entry/twod"]
+            self.assertFalse(ds.is_virtual)
+            self.assertEqual(
+                [v.decode() if isinstance(v, bytes) else v
+                 for v in ds[...]],
+                ["file:///data/img_%05d.tiff" % i for i in range(3)])
+            self.assertEqual(ds.attrs["units"], "counts")
+
+    def test_reference_stream_without_vds_plugin(self):
+        scan = self.ref_scan([{"index": 0}])
+        nxfl = create_nexus_file(scan, self.streams,
+                                 vds_plugins=["lima"])
+        self.assertFalse(nxfl.is_ref_stream(scan.streams["twod"]))
+        self.assertFalse(nxfl.is_ref_stream(FakeRefStream([], {})))
+        nxfl.close()
+        nxfl = create_nexus_file(scan, self.streams)
+        self.assertTrue(nxfl.is_ref_stream(scan.streams["twod"]))
+        self.assertFalse(nxfl.is_ref_stream(scan.streams["mot01"]))
+        nxfl.close()
 
 
 if __name__ == '__main__':

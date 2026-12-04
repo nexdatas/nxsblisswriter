@@ -38,6 +38,17 @@ try:
 except ImportError:
     from blissdata.redis_engine.exceptions import EndOfStream
 
+try:
+    # blissdata >= 2.4 (blissdata.streams.base is deprecated)
+    from blissdata.streams import Cursor
+except ImportError:
+    from blissdata.streams.base import Cursor
+
+try:
+    import h5py
+except ImportError:
+    h5py = None
+
 from .H5Map import H5MapWriter, select_h5map
 # from blissdata.exceptions import NoScanAvailable
 
@@ -93,6 +104,225 @@ ATTRDESC = {
 
 NOATTRS = {"name", "label", "dtype", "value", "nexus_path",
            "shape", "stream", "__vmaps__", "__vmaps_shape__"}
+
+
+#: (:obj:`list` <:obj:`str`>) plugins of streams with JSON references
+#:    to frames stored in HDF5 files, e.g. channels of sardana with
+#:    value references
+REF_PLUGINS = ["sardana_ref"]
+
+#: (:obj:`list` <:obj:`str`>) default VDS plugins
+VDS_PLUGINS = ["lima", "asapo_stream", "sardana_ref"]
+
+
+def stream_plugin(stream):
+    """ provides the plugin name of a stream
+
+    :param stream: blissdata stream
+    :type stream: :class:`blissdata.streams.base.BaseStream`
+    :returns: plugin name or None
+    :rtype: :obj:`str`
+    """
+    try:
+        return stream.plugin
+    except Exception:
+        return None
+
+
+def stream_info(stream):
+    """ provides the info of a stream definition
+
+    It does not need the stream plugin, i.e. it works also for streams
+    of missing blissdata plugins.
+
+    :param stream: blissdata stream
+    :type stream: :class:`blissdata.streams.base.BaseStream`
+    :returns: stream info
+    :rtype: :obj:`dict` <:obj:`str`, `any`>
+    """
+    try:
+        return dict(stream.info or {})
+    except Exception:
+        return {}
+
+
+class RawEvents(object):
+
+    """ raw events of a stream, e.g. JSON references of a sardana_ref
+    stream, read without the blissdata plugin of the stream
+    """
+
+    def __init__(self, stream):
+        """ constructor
+
+        :param stream: blissdata stream
+        :type stream: :class:`blissdata.streams.base.BaseStream`
+        """
+        self.__stream = stream
+
+    @property
+    def event_stream(self):
+        """ low level event stream
+        """
+        return self.__stream.event_stream
+
+    def _need_last_only(self, last_only):
+        return last_only
+
+    def _build_view_from_events(self, index, events, last_only):
+        return RawEventView(events)
+
+    def cursor(self):
+        """ provides a cursor of raw events
+
+        :returns: cursor
+        :rtype: :class:`blissdata.streams.base.Cursor`
+        """
+        return Cursor(self)
+
+
+class RawEventView(object):
+
+    """ view of raw events, expired events are None
+    """
+
+    def __init__(self, events):
+        """ constructor
+
+        :param events: event range
+        :type events: :class:`blissdata.streams.base.EventRange`
+        """
+        self.__events = events
+
+    @property
+    def index(self):
+        return self.__events.index
+
+    def __len__(self):
+        return len(self.__events)
+
+    def get_data(self):
+        """ provides events
+
+        :returns: events, None for expired events
+        :rtype: :obj:`list`
+        """
+        return [None] * int(self.__events.nb_expired) \
+            + list(self.__events.data)
+
+
+def reference_source(event, info=None):
+    """ provides the HDF5 source of a frame reference event
+
+    The ``data_index`` of the event selects a frame of a stacked
+    dataset, ``None`` the whole dataset and its absence the event index.
+    The ``{index}`` placeholder of ``data_path`` is resolved with
+    ``data_index`` or the event index, as the sardana_ref plugin does.
+
+    :param event: reference event, i.e. ``{"index", "filename",
+                  "file_path", "data_path", "data_index"}``
+    :type event: :obj:`dict` <:obj:`str`, `any`>
+    :param info: stream info with ``file_path`` and ``data_path`` defaults
+    :type info: :obj:`dict` <:obj:`str`, `any`>
+    :returns: (file path, data path, data index) or None if the event
+              does not refer to an HDF5 dataset
+    :rtype: (:obj:`str`, :obj:`str`, :obj:`int`)
+    """
+    if not isinstance(event, dict) or not event:
+        return None
+    info = info or {}
+    uri = str(event.get("filename") or "").strip()
+    if uri and "://" in uri and \
+            not uri.lower().startswith("h5file:"):
+        # e.g. file:///<path>.tiff
+        return None
+    file_path = event.get("file_path") or info.get("file_path")
+    data_path = event.get("data_path") or info.get("data_path")
+    if not file_path or not data_path:
+        return None
+    index = event.get("index")
+    data_index = event["data_index"] if "data_index" in event else index
+    if "{index}" in str(data_path):
+        try:
+            data_path = str(data_path).format(
+                index=int(data_index if data_index is not None else index))
+        except Exception:
+            return None
+        data_index = None
+    if data_index is not None:
+        try:
+            data_index = int(data_index)
+        except Exception:
+            return None
+    return str(file_path), str(data_path), data_index
+
+
+def reference_vmap(position, source, shape):
+    """ provides a virtual map of one frame reference
+
+    :param position: frame position in the virtual dataset
+    :type position: :obj:`int`
+    :param source: (file path, data path, data index),
+                   see :func:`reference_source`
+    :type source: :obj:`tuple`
+    :param shape: shape of the virtual dataset, i.e. [points] + frame shape
+    :type shape: :obj:`list` < :obj:`int` >
+    :returns: virtual map
+    :rtype: :obj:`dict`
+    """
+    file_path, data_path, data_index = source
+    frame = list(shape[1:])
+    block = [1] + frame
+    offset = [0] * len(shape)
+    offset[0] = position
+    vmap = {
+        "class": "VirtualDataMap",
+        "filename": file_path,
+        "path": data_path,
+        "view": {"class": "View",
+                 "dataspace": {"class": "Simple", "shape": list(shape)},
+                 "selection": {"offset": offset, "block": block,
+                               "stride": block,
+                               "count": [1] * len(block)}},
+    }
+    if data_index is None:
+        # one whole frame in the dataset
+        vmap["sourceview"] = {
+            "class": "View",
+            "dataspace": {"class": "Simple", "shape": frame or [1]}}
+    else:
+        soffset = [0] * len(block)
+        soffset[0] = data_index
+        vmap["sourceview"] = {
+            "class": "View",
+            "dataspace": {"class": "Simple",
+                          "shape": [data_index + 1] + frame},
+            "selection": {"offset": soffset, "block": block,
+                          "stride": block, "count": [1] * len(block)}}
+    return vmap
+
+
+def reference_frame(source):
+    """ provides dtype and shape of a referenced frame from its file
+
+    :param source: (file path, data path, data index),
+                   see :func:`reference_source`
+    :type source: :obj:`tuple`
+    :returns: (dtype, frame shape) or None if the file cannot be read
+    :rtype: (:obj:`str`, :obj:`list` < :obj:`int` >)
+    """
+    if h5py is None or source is None:
+        return None
+    file_path, data_path, data_index = source
+    try:
+        with h5py.File(file_path, "r") as h5:
+            dset = h5[data_path]
+            shape = list(dset.shape)
+            if data_index is not None:
+                shape = shape[1:]
+            return dset.dtype.name, shape
+    except Exception:
+        return None
 
 
 def first(array):
@@ -251,7 +481,13 @@ class NXSFile:
         self.__vmaps_shape_plugins = vmaps_shape_plugins or []
         self.__vds = {}
         #: (:obj:`list` <:obj:`str`>) vds plugins
-        self.__vds_plugins = vds_plugins or ["lima", "asapo_stream"]
+        self.__vds_plugins = vds_plugins or list(VDS_PLUGINS)
+        #: (:obj:`dict` <:obj:`str`, :class:`Cursor`>) cursors of raw
+        #:     events of reference streams, e.g. sardana_ref
+        self.__ref_cursors = {}
+        #: (:obj:`dict` <:obj:`str`, :obj:`list`>) reference events
+        #:     of reference streams
+        self.__refs = {}
         #: (:obj:`list` <:obj:`dict`>) links with datasources, i.e. links
         #:     with targets provided by datasources
         self.__dslinks = []
@@ -532,6 +768,17 @@ class NXSFile:
             h5path = "/".join([nd.split(":")[0] for nd in lnxpath])
             if key in list(self.__scan.streams.keys()):
                 stream = self.__scan.streams[key]
+                if self.is_ref_stream(stream):
+                    root = self.__mfile.root()
+                    try:
+                        root.get_dataset(h5path)
+                        self._streams.warn(
+                            "NXSFile::prepareChannels() - %s exists, "
+                            "the frame references of %s are not written"
+                            % (h5path, key))
+                    except Exception:
+                        self.add_ref_stream(key, stream, lnxpath)
+                    continue
                 self.__cursors[key] = stream.cursor()
                 shape = [0] + list(stream.shape)
                 chunk = [1] + list(stream.shape)
@@ -594,6 +841,11 @@ class NXSFile:
                 if key in first:
                     self.create_soft_link(root, lnxpath, first[key])
                     continue
+                stream = self.__scan.streams.get(key)
+                if stream is not None and self.is_ref_stream(stream):
+                    first[key] = h5path
+                    self.add_ref_stream(key, stream, lnxpath, attrs)
+                    continue
                 if key in skipped:
                     self._streams.info(
                         "NXSFile::prepare_h5map_channels() - "
@@ -604,7 +856,6 @@ class NXSFile:
                         "NXSFile::prepare_h5map_channels() - "
                         "no stream %s of %s" % (key, h5path))
                     continue
-                stream = self.__scan.streams[key]
                 first[key] = h5path
                 dtype = str(stream.dtype)
                 if dtype == "string":
@@ -632,6 +883,133 @@ class NXSFile:
                 self._streams.error(
                     "NXSFile::prepare_h5map_channels() - %s %s: %s"
                     % (key, h5path, str(e)))
+
+    def is_ref_stream(self, stream):
+        """ checks if a stream provides references to frames which are
+        stored as a virtual dataset, i.e. its plugin is one of the
+        reference and VDS plugins
+
+        :param stream: blissdata stream
+        :type stream: :class:`blissdata.streams.base.BaseStream`
+        :returns: True for a reference stream
+        :rtype: :obj:`bool`
+        """
+        plugin = stream_plugin(stream)
+        return plugin in REF_PLUGINS and plugin in self.__vds_plugins
+
+    @classmethod
+    def raw_cursor(cls, stream):
+        """ provides a cursor of raw stream events
+
+        :param stream: blissdata stream
+        :type stream: :class:`blissdata.streams.base.BaseStream`
+        :returns: cursor
+        :rtype: :class:`blissdata.streams.base.Cursor`
+        """
+        return RawEvents(stream).cursor()
+
+    def add_ref_stream(self, key, stream, lnxpath, h5map=None):
+        """ adds a reference stream which is stored as a virtual dataset
+
+        The references are read without the stream plugin, so the frames
+        are neither read nor copied.
+
+        :param key: stream name
+        :type key: :obj:`str`
+        :param stream: blissdata stream
+        :type stream: :class:`blissdata.streams.base.BaseStream`
+        :param lnxpath: nexus path list
+        :type lnxpath: :obj:`list` <:obj:`str`>
+        :param h5map: h5map attributes of the dataset
+        :type h5map: :obj:`dict` <:obj:`str`, `any`>
+        """
+        info = stream_info(stream)
+        vds = {"nxpath": lnxpath, "dtype": str(info.get("dtype") or ""),
+               "refs": True, "info": info}
+        if h5map is not None:
+            vds["h5map"] = h5map
+        self.__vds[key] = vds
+        self.__refs[key] = []
+        self.__ref_cursors[key] = self.raw_cursor(stream)
+
+    def read_refs(self):
+        """ reads available events of reference streams
+
+        :returns: names of reference streams which are not finished
+        :rtype: :obj:`set` <:obj:`str`>
+        """
+        active = set()
+        for key, cursor in list(self.__ref_cursors.items()):
+            try:
+                while True:
+                    view = cursor.read(block=False)
+                    if view is None:
+                        break
+                    self.__refs[key].extend(view.get_data())
+                active.add(key)
+            except EndOfStream:
+                self.__ref_cursors.pop(key)
+            except Exception as e:
+                self._streams.error(
+                    "NXSFile::read_refs() - %s: %s" % (key, str(e)))
+                self.__ref_cursors.pop(key)
+        return active
+
+    def create_ref_dataset(self, root, key, vl):
+        """ creates a virtual dataset of frames referenced by a stream
+        or a dataset of reference strings if they do not refer to HDF5
+        datasets
+
+        :param root: nexus root group
+        :type root: :class:`pninexus.h5cpp.node.Group`
+        :param key: stream name
+        :type key: :obj:`str`
+        :param vl: reference stream description
+        :type vl: :obj:`dict` <:obj:`str`, `any`>
+        :returns: nexus field
+        :rtype: :class:`pninexus.h5cpp.node.Dataset`
+        """
+        info = vl.get("info") or {}
+        events = self.__refs.get(key) or []
+        nxpath = vl["nxpath"]
+        expired = sum(1 for ev in events if ev is None)
+        if expired:
+            self._streams.warn(
+                "NXSFile::create_ref_dataset() - %s: %s references "
+                "expired before they were read" % (key, expired))
+        sources = [reference_source(ev, info) for ev in events]
+        strings = [ev for ev, src in zip(events, sources)
+                   if ev and src is None]
+        if strings:
+            # e.g. references to tiff files
+            uris = [str((ev or {}).get("filename")
+                        or (ev or {}).get("file_path") or "")
+                    for ev in events]
+            self._streams.info(
+                "NXSFile::create_ref_dataset() - %s: references are "
+                "not HDF5 datasets, they are stored as strings" % key)
+            return self.create_groupfield(
+                root, nxpath, "str", value=uris, chunk=[1])
+        dtype = str(info.get("dtype") or "float64")
+        frame = [int(dm) for dm in (info.get("shape") or [])]
+        first_src = next((src for src in sources if src is not None), None)
+        found = reference_frame(first_src)
+        if found is not None:
+            if (found[0], found[1]) != (dtype, frame):
+                self._streams.info(
+                    "NXSFile::create_ref_dataset() - %s: frames are %s %s "
+                    "in %s, the stream declares %s %s"
+                    % (key, found[0], found[1], first_src[0], dtype, frame))
+            dtype, frame = found
+        if dtype not in PTH:
+            self._streams.warn(
+                "NXSFile::create_ref_dataset() - %s: dtype %s is "
+                "replaced by float64" % (key, dtype))
+            dtype = "float64"
+        shape = [len(events)] + frame
+        vmaps = [reference_vmap(pos, src, shape)
+                 for pos, src in enumerate(sources) if src is not None]
+        return self.create_groupvds(root, nxpath, dtype, shape, vmaps)
 
     def create_soft_link(self, root, lnxpath, target):
         """ creates a soft link and its parent groups
@@ -716,10 +1094,12 @@ class NXSFile:
         if (now - self.__last_write_time) < self.__max_write_interval:
             return
 
-        rs = set()
+        rs = self.read_refs()
         eos = set()
         eose = None
         for ch in self.channels:
+            if ch["label"] in self.__refs:
+                continue
             if "stream" in ch and ch["stream"] not in ["stream"]:
                 self._streams.info(
                     "NXSFile::write_scan_point() - "
@@ -818,12 +1198,29 @@ class NXSFile:
             return
         # self._streams.info("CREATE VDS %s" % (self.__vds))
 
+        self.read_refs()
         for key, vl in self.__vds.items():
             if key in ddesc:
                 desc = ddesc[key]
             elif "h5map" in vl:
                 desc = {}
             else:
+                continue
+            if vl.get("refs"):
+                try:
+                    root = self.__mfile.root()
+                    self.__nxfields[key] = self.create_ref_dataset(
+                        root, key, vl)
+                    self.add_attributes(self.__nxfields[key], desc)
+                    if "h5map" in vl and self.__h5map is not None:
+                        self.__h5map.write_attributes(
+                            self.__nxfields[key],
+                            {"type": "dataset",
+                             "attributes": vl["h5map"]})
+                except Exception as e:
+                    self._streams.error(
+                        "NXSFile::write_final_snapshot() - %s: %s"
+                        % (key, str(e)))
                 continue
             # self._streams.info("CREATE DESC %s" % (desc))
             nxpath = vl["nxpath"]
