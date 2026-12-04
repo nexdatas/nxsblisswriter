@@ -34,7 +34,7 @@ except ImportError:
     from blissdata.redis_engine.exceptions import EndOfStream
     from blissdata.redis_engine.exceptions import NoScanAvailable
 
-from .NXSFile import create_nexus_file, saving_requested
+from .NXSFile import create_nexus_file, saving_requested, VDS_PLUGINS
 from .StreamSet import StreamSet
 
 
@@ -99,7 +99,7 @@ class NXSWriterService:
         #: (:obj:`list` <:obj:`str`>) vmaps shape plugins
         self.__vmaps_shape_plugins = vmaps_shape_plugins or []
         #: (:obj:`list` <:obj:`str`>) vds plugins
-        self.__vds_plugins = vds_plugins or ["lima", "asapo_stream"]
+        self.__vds_plugins = vds_plugins or list(VDS_PLUGINS)
         #: (:obj:`str`) blissdata redis url
         self.__redis_url = redis_url
         #: (:class:`blissdata.redis_engine.store.DataStore`) datastore.
@@ -324,7 +324,7 @@ class ScanWriter(threading.Thread):
         #: (:obj:`list` <:obj:`str`>) vmaps shape plugins
         self.__vmaps_shape_plugins = vmaps_shape_plugins or []
         #: (:obj:`list` <:obj:`str`>) vds plugins
-        self.__vds_plugins = vds_plugins or ["lima", "asapo_stream"]
+        self.__vds_plugins = vds_plugins or list(VDS_PLUGINS)
         #: (:obj:`bool`) use the scan number as serialno by default
         self.__serialno_from_scan_number = serialno_from_scan_number
         #: (:obj:`list`<:obj:`str`>) error list

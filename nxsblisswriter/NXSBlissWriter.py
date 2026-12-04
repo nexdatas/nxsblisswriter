@@ -107,7 +107,7 @@ class NXSBlissWriter(Device):
 
     VDSPlugins = device_property(
         dtype='DevVarStringArray',
-        default_value=["lima", "asapo_stream"],
+        default_value=["lima", "asapo_stream", "sardana_ref"],
         doc="list of VDS plugins"
     )
 

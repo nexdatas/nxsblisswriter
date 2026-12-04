@@ -1,3 +1,9 @@
+2026-12-04 Jan Kotanski <jankotan@gmail.com>
+	* store frames referenced by sardana_ref streams, e.g. of Sardana channels with value references, as virtual datasets without reading the frames and without the sardana_ref blissdata plugin, i.e. sardana_ref is added to the default VDSPlugins (#109)
+	* take dtype and frame shape of the virtual datasets from the first referenced file (#109)
+	* store references which are not HDF5 datasets, e.g. tiff files, as one string per scan point (#109)
+	* tagged as v0.19.0
+
 2026-12-03 Jan Kotanski <jankotan@gmail.com>
 	* skip scans with scan.info["save"] false or without filename (#102)
 	* add the SaveScan command and the SaveRequestedScansOnly property, e.g. for the Sardana blisswriter_tango scan saver (#104)
