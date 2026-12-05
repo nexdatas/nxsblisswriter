@@ -4,10 +4,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Index &#8212; nxsblisswriter 0.18.0 documentation</title>
+    <title>Index &#8212; nxsblisswriter 0.19.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="_static/documentation_options.js?v=ba2e7b09"></script>
+    <script src="_static/documentation_options.js?v=cbfb3150"></script>
     <script src="_static/doctools.js?v=9bcbadda"></script>
     <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="#" />
@@ -34,7 +34,7 @@
         </button>
         <a class="navbar-brand" href="index.html">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.18</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.19</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -109,6 +109,7 @@
       <li><a class="reference external" href="index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="index/../../v0.19.0/index.html">v0.19.0</a></li>
       <li><a class="reference external" href="index/../../v0.18.0/index.html">v0.18.0</a></li>
       <li><a class="reference external" href="index/../../v0.17.0/index.html">v0.17.0</a></li>
       <li><a class="reference external" href="index/../../v0.16.0/index.html">v0.16.0</a></li>
@@ -155,6 +156,8 @@
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.add_ref_stream">add_ref_stream() (nxsblisswriter.NXSFile.NXSFile method)</a>
+</li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.add_vmap">add_vmap() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
   </ul></td>
@@ -175,13 +178,15 @@
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_from_xml">create_from_xml() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_groupfield">create_groupfield() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_groupvds">create_groupvds() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.create_nexus_file">create_nexus_file() (in module nxsblisswriter.NXSFile)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_ref_dataset">create_ref_dataset() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_soft_link">create_soft_link() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
@@ -190,6 +195,8 @@
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.cure_vmaps">cure_vmaps() (nxsblisswriter.NXSFile.NXSFile class method)</a>
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.cure_xml">cure_xml() (nxsblisswriter.NXSFile.NXSFile method)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEvents.cursor">cursor() (nxsblisswriter.NXSFile.RawEvents method)</a>
 </li>
   </ul></td>
 </tr></table>
@@ -227,6 +234,8 @@
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.errors">errors() (nxsblisswriter.NXSWriterService.NXSWriterService method)</a>
 </li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEvents.event_stream">event_stream (nxsblisswriter.NXSFile.RawEvents property)</a>
+</li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.extract_datasource_links">extract_datasource_links() (nxsblisswriter.NXSFile.NXSFile class method)</a>
 </li>
   </ul></td>
@@ -253,6 +262,8 @@
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEventView.get_data">get_data() (nxsblisswriter.NXSFile.RawEventView method)</a>
+</li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.get_status">get_status() (nxsblisswriter.NXSWriterService.NXSWriterService method)</a>
 </li>
   </ul></td>
@@ -261,7 +272,13 @@
 <h2 id="I">I</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEventView.index">index (nxsblisswriter.NXSFile.RawEventView property)</a>
+</li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.init_device">init_device() (nxsblisswriter.NXSBlissWriter.NXSBlissWriter method)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.is_ref_stream">is_ref_stream() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
   </ul></td>
 </tr></table>
@@ -387,12 +404,28 @@
 <h2 id="R">R</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.raw_cursor">raw_cursor() (nxsblisswriter.NXSFile.NXSFile class method)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEvents">RawEvents (class in nxsblisswriter.NXSFile)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEventView">RawEventView (class in nxsblisswriter.NXSFile)</a>
+</li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.read_Errors">read_Errors() (nxsblisswriter.NXSBlissWriter.NXSBlissWriter method)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.read_refs">read_refs() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.RedisUrl">RedisUrl (nxsblisswriter.NXSBlissWriter.NXSBlissWriter attribute)</a>
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.REF_PLUGINS">REF_PLUGINS (in module nxsblisswriter.NXSFile)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.reference_frame">reference_frame() (in module nxsblisswriter.NXSFile)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.reference_source">reference_source() (in module nxsblisswriter.NXSFile)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.reference_vmap">reference_vmap() (in module nxsblisswriter.NXSFile)</a>
+</li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.ScanWriter.run">run() (nxsblisswriter.NXSWriterService.ScanWriter method)</a>
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.ScanWriter.running">running (nxsblisswriter.NXSWriterService.ScanWriter attribute)</a>
@@ -415,10 +448,10 @@
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.SerialNoFromScanNumber">SerialNoFromScanNumber (nxsblisswriter.NXSBlissWriter.NXSBlissWriter attribute)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Session">Session (nxsblisswriter.NXSBlissWriter.NXSBlissWriter attribute)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.skip_snapshot_item">skip_snapshot_item() (nxsblisswriter.NXSFile.NXSFile method)</a>
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.snapshot_value">snapshot_value() (in module nxsblisswriter.NXSFile)</a>
@@ -430,6 +463,10 @@
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.Stop">Stop() (nxsblisswriter.NXSBlissWriter.NXSBlissWriter method)</a>
 </li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSWriterService.NXSWriterService.stop">stop() (nxsblisswriter.NXSWriterService.NXSWriterService method)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.stream_info">stream_info() (in module nxsblisswriter.NXSFile)</a>
+</li>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.stream_plugin">stream_plugin() (in module nxsblisswriter.NXSFile)</a>
 </li>
   </ul></td>
 </tr></table>
@@ -461,10 +498,12 @@
 <h2 id="V">V</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.VDSPlugins">VDSPlugins (nxsblisswriter.NXSBlissWriter.NXSBlissWriter attribute)</a>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSFile.VDS_PLUGINS">VDS_PLUGINS (in module nxsblisswriter.NXSFile)</a>
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.VDSPlugins">VDSPlugins (nxsblisswriter.NXSBlissWriter.NXSBlissWriter attribute)</a>
+</li>
       <li><a href="nxsblisswriter.html#nxsblisswriter.NXSBlissWriter.NXSBlissWriter.VMapsShapePlugins">VMapsShapePlugins (nxsblisswriter.NXSBlissWriter.NXSBlissWriter attribute)</a>
 </li>
   </ul></td>

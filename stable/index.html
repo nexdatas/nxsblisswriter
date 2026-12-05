@@ -5,10 +5,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Welcome to NeXuS BlissData Writer’s documentation! &#8212; nxsblisswriter 0.18.0 documentation</title>
+    <title>Welcome to NeXuS BlissData Writer’s documentation! &#8212; nxsblisswriter 0.19.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="_static/documentation_options.js?v=ba2e7b09"></script>
+    <script src="_static/documentation_options.js?v=cbfb3150"></script>
     <script src="_static/doctools.js?v=9bcbadda"></script>
     <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="genindex.html" />
@@ -36,7 +36,7 @@
         </button>
         <a class="navbar-brand" href="#">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.18</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.19</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -147,6 +147,7 @@
       <li><a class="reference external" href="index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="index/../../v0.19.0/index.html">v0.19.0</a></li>
       <li><a class="reference external" href="index/../../v0.18.0/index.html">v0.18.0</a></li>
       <li><a class="reference external" href="index/../../v0.17.0/index.html">v0.17.0</a></li>
       <li><a class="reference external" href="index/../../v0.16.0/index.html">v0.16.0</a></li>
@@ -251,6 +252,7 @@ by NXSDataWriter tango server</p>
 <li class="toctree-l2"><a class="reference internal" href="nxsblisswriter.html#module-nxsblisswriter.NXSFile">nxsblisswriter.NXSFile module</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile"><code class="docutils literal notranslate"><span class="pre">NXSFile</span></code></a><ul>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.add_attributes"><code class="docutils literal notranslate"><span class="pre">NXSFile.add_attributes()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.add_ref_stream"><code class="docutils literal notranslate"><span class="pre">NXSFile.add_ref_stream()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.add_vmap"><code class="docutils literal notranslate"><span class="pre">NXSFile.add_vmap()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.channels"><code class="docutils literal notranslate"><span class="pre">NXSFile.channels</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.close"><code class="docutils literal notranslate"><span class="pre">NXSFile.close()</span></code></a></li>
@@ -260,6 +262,7 @@ by NXSDataWriter tango server</p>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_from_xml"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_from_xml()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_groupfield"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_groupfield()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_groupvds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_groupvds()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_ref_dataset"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_ref_dataset()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_soft_link"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_soft_link()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_vds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_vds()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.cure_vmaps"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_vmaps()</span></code></a></li>
@@ -270,11 +273,14 @@ by NXSDataWriter tango server</p>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.find_h5map"><code class="docutils literal notranslate"><span class="pre">NXSFile.find_h5map()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.fit_dataset"><code class="docutils literal notranslate"><span class="pre">NXSFile.fit_dataset()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.generate_vmaps"><code class="docutils literal notranslate"><span class="pre">NXSFile.generate_vmaps()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.is_ref_stream"><code class="docutils literal notranslate"><span class="pre">NXSFile.is_ref_stream()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.labels"><code class="docutils literal notranslate"><span class="pre">NXSFile.labels</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.link_target"><code class="docutils literal notranslate"><span class="pre">NXSFile.link_target()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.open_file_structure"><code class="docutils literal notranslate"><span class="pre">NXSFile.open_file_structure()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.prepareChannels"><code class="docutils literal notranslate"><span class="pre">NXSFile.prepareChannels()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.prepare_h5map_channels"><code class="docutils literal notranslate"><span class="pre">NXSFile.prepare_h5map_channels()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.raw_cursor"><code class="docutils literal notranslate"><span class="pre">NXSFile.raw_cursor()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.read_refs"><code class="docutils literal notranslate"><span class="pre">NXSFile.read_refs()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.skip_snapshot_item"><code class="docutils literal notranslate"><span class="pre">NXSFile.skip_snapshot_item()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.updateVDS"><code class="docutils literal notranslate"><span class="pre">NXSFile.updateVDS()</span></code></a></li>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.update_h5map"><code class="docutils literal notranslate"><span class="pre">NXSFile.update_h5map()</span></code></a></li>
@@ -288,11 +294,28 @@ by NXSDataWriter tango server</p>
 <li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.xml_report"><code class="docutils literal notranslate"><span class="pre">NXSFile.xml_report</span></code></a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.REF_PLUGINS"><code class="docutils literal notranslate"><span class="pre">REF_PLUGINS</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEventView"><code class="docutils literal notranslate"><span class="pre">RawEventView</span></code></a><ul>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEventView.get_data"><code class="docutils literal notranslate"><span class="pre">RawEventView.get_data()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEventView.index"><code class="docutils literal notranslate"><span class="pre">RawEventView.index</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEvents"><code class="docutils literal notranslate"><span class="pre">RawEvents</span></code></a><ul>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEvents.cursor"><code class="docutils literal notranslate"><span class="pre">RawEvents.cursor()</span></code></a></li>
+<li class="toctree-l4"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.RawEvents.event_stream"><code class="docutils literal notranslate"><span class="pre">RawEvents.event_stream</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.VDS_PLUGINS"><code class="docutils literal notranslate"><span class="pre">VDS_PLUGINS</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.XML_REPORT"><code class="docutils literal notranslate"><span class="pre">XML_REPORT</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.create_nexus_file"><code class="docutils literal notranslate"><span class="pre">create_nexus_file()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.first"><code class="docutils literal notranslate"><span class="pre">first()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.reference_frame"><code class="docutils literal notranslate"><span class="pre">reference_frame()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.reference_source"><code class="docutils literal notranslate"><span class="pre">reference_source()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.reference_vmap"><code class="docutils literal notranslate"><span class="pre">reference_vmap()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.saving_requested"><code class="docutils literal notranslate"><span class="pre">saving_requested()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.snapshot_value"><code class="docutils literal notranslate"><span class="pre">snapshot_value()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.stream_info"><code class="docutils literal notranslate"><span class="pre">stream_info()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="nxsblisswriter.html#nxsblisswriter.NXSFile.stream_plugin"><code class="docutils literal notranslate"><span class="pre">stream_plugin()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="nxsblisswriter.html#module-nxsblisswriter.Release">nxsblisswriter.Release module</a></li>
