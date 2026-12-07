@@ -1354,7 +1354,9 @@ class NXSFile:
         dcpl = h5cpp.property.DatasetCreationList()
         if shape is None and hasattr(value, "shape"):
             shape = value.shape
-        elif dtype in ["str", "unicode", "string"]:
+        elif dtype in ["str", "unicode", "string"] and not shape:
+            # strings without a shape, e.g. snapshot values,
+            # strings of stream channels are extensible datasets
             dataspace = h5cpp.dataspace.Scalar()
             field = h5cpp.node.Dataset(
                 grp, h5cpp.Path(name), PTH[dtype], dataspace,
