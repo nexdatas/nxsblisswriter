@@ -419,6 +419,112 @@ class H5MapFileTest(unittest.TestCase):
         self.assertEqual(
             [m for m in self.streams.messages if m[0] == "error"], [])
 
+    def test_stream_copies(self):
+        h5map = self.h5map()
+        entry = h5map["children"]["entry"]["children"]
+        entry["sample"] = {
+            "type": "group", "attributes": {"NX_class": "NXsample"},
+            "children": {
+                "x": {"type": "dataset",
+                      "value": {"type": "stream", "stream": "mot01"},
+                      "attributes": {"units": "um",
+                                     "transformation_type": "translation"}}}}
+        streams = {
+            "mot01": FakeStream([np.array([0.0, 0.5]), np.array([1.0])]),
+            "ct01": FakeStream([np.array([[1, 2], [3, 4]]),
+                                np.array([[5, 6]])],
+                               dtype="int32", shape=(2,)),
+        }
+        scan = self.scan(h5map=h5map, streams=streams)
+        nxfl = create_nexus_file(scan, self.streams)
+        nxfl.prepareChannels()
+        with self.assertRaises(EndOfStream):
+            for _ in range(5):
+                nxfl._NXSFile__last_write_time = 0
+                nxfl.write_scan_points()
+        nxfl.write_final_snapshot()
+        nxfl.close()
+
+        fl, root = self.open()
+        try:
+            sample = root.get_group("/entry/sample")
+            # a virtual dataset of the stream with its own attributes
+            self.assertEqual(str(sample.links["x"].type()), "HARD")
+            x = root.get_dataset("/entry/sample/x")
+            self.assertEqual(x.creation_list.layout,
+                             h5cpp.property.DatasetLayout.VIRTUAL)
+            self.assertEqual(list(x.read()), [0.0, 0.5, 1.0])
+            self.assertEqual(attr(x, "units"), "um")
+            self.assertEqual(attr(x, "transformation_type"),
+                             "translation")
+            # the first location keeps its attributes
+            mot = root.get_dataset("/entry/instrument/mot01")
+            self.assertEqual(attr(mot, "units"), "mm")
+            # locations without own attributes stay soft links
+            data = root.get_group("/entry/data")
+            self.assertEqual(str(data.links["mot01"].type()), "SOFT")
+        finally:
+            root.close()
+            fl.close()
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+        try:
+            import h5py
+        except ImportError:
+            return
+        with h5py.File(self.fname, "r") as h5:
+            self.assertTrue(h5["/entry/sample/x"].is_virtual)
+            self.assertEqual(h5["/entry/sample/x"][()].tolist(),
+                             [0.0, 0.5, 1.0])
+            self.assertEqual(h5["/entry/sample/x"].attrs["units"], "um")
+
+    def test_string_streams(self):
+        h5map = self.h5map()
+        entry = h5map["children"]["entry"]["children"]
+        entry["instrument"]["children"]["label"] = {
+            "type": "stream", "stream": "label"}
+        entry["sample"] = {
+            "type": "group", "attributes": {"NX_class": "NXsample"},
+            "children": {"label": {
+                "type": "dataset",
+                "value": {"type": "stream", "stream": "label"},
+                "attributes": {"long_name": "labels"}}}}
+        streams = {
+            "mot01": FakeStream([np.array([0.0, 0.5]), np.array([1.0])]),
+            "ct01": FakeStream([np.array([[1, 2], [3, 4]]),
+                                np.array([[5, 6]])],
+                               dtype="int32", shape=(2,)),
+            "label": FakeStream([np.array(["a", "bc"]), np.array(["ddd"])],
+                                dtype="string"),
+        }
+        scan = self.scan(h5map=h5map, streams=streams)
+        nxfl = create_nexus_file(scan, self.streams)
+        nxfl.prepareChannels()
+        with self.assertRaises(EndOfStream):
+            for _ in range(5):
+                nxfl._NXSFile__last_write_time = 0
+                nxfl.write_scan_points()
+        nxfl.write_final_snapshot()
+        nxfl.close()
+        self.assertEqual(
+            [m for m in self.streams.messages if m[0] == "error"], [])
+
+        fl, root = self.open()
+        try:
+            label = root.get_dataset("/entry/instrument/label")
+            # an extensible dataset of strings, one per scan point
+            self.assertEqual(
+                list(label.dataspace.current_dimensions), [3])
+            self.assertEqual([str(v.decode() if isinstance(v, bytes)
+                                  else v) for v in label.read()],
+                             ["a", "bc", "ddd"])
+            # other locations of string streams stay soft links
+            sample = root.get_group("/entry/sample")
+            self.assertEqual(str(sample.links["label"].type()), "SOFT")
+        finally:
+            root.close()
+            fl.close()
+
     def test_missing_and_skipped_streams(self):
         streams = {"mot01": FakeStream([np.array([1.0])])}
         scan = self.scan(streams=streams)

@@ -1,3 +1,8 @@
+2026-12-07 Jan Kotanski <jankotan@gmail.com>
+	* store further h5map locations of streams with their own attributes, e.g. STEP fields of NXSRecSelector profiles with StepAttributes=dataset, as virtual datasets of the first locations at the end of the scan, instead of soft links without attributes
+	* write string streams into extensible datasets with one string per scan point, string datasets of streams were scalar so that their values could not be written
+	* tagged as v0.20.0
+
 2026-12-04 Jan Kotanski <jankotan@gmail.com>
 	* store frames referenced by sardana_ref streams, e.g. of Sardana channels with value references, as virtual datasets without reading the frames and without the sardana_ref blissdata plugin, i.e. sardana_ref is added to the default VDSPlugins (#109)
 	* take dtype and frame shape of the virtual datasets from the first referenced file (#109)
