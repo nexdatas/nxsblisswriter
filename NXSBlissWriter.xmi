@@ -5,7 +5,7 @@
       <inheritances classname="Device_Impl" sourcePath=""/>
       <identification contact="at desy.de - jan.kotanski" author="jan.kotanski" emailDomain="desy.de" classFamily="Acquisition" siteSpecific="" platform="All Platforms" bus="Not Applicable" manufacturer="" reference=""/>
     </description>
-    <deviceProperties name="RedisUrl" description="Dlissdata redis url">
+    <deviceProperties name="RedisUrl" description="Blissdata redis url">
       <type xsi:type="pogoDsl:StringType"/>
       <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
       <DefaultPropValue>redis://localhost:6380</DefaultPropValue>
@@ -25,7 +25,7 @@
       <DefaultPropValue>/scan{serialno}:NXentry/instrument:NXinstrument/collection</DefaultPropValue>
     </deviceProperties>
     <deviceProperties name="PointSleepTime" description="sleep time between write point calls">
-      <type xsi:type="pogoDsl:DoubleVectorType"/>
+      <type xsi:type="pogoDsl:DoubleType"/>
       <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
       <DefaultPropValue>0.01</DefaultPropValue>
     </deviceProperties>
@@ -38,6 +38,17 @@
       <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
       <DefaultPropValue>lima</DefaultPropValue>
       <DefaultPropValue>asapo_stream</DefaultPropValue>
+      <DefaultPropValue>sardana_ref</DefaultPropValue>
+    </deviceProperties>
+    <deviceProperties name="SaveRequestedScansOnly" description="write only scans requested with the SaveScan command, i.e. not all scans of the session">
+      <type xsi:type="pogoDsl:BooleanType"/>
+      <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
+      <DefaultPropValue>False</DefaultPropValue>
+    </deviceProperties>
+    <deviceProperties name="SerialNoFromScanNumber" description="use _&lt;scan number&gt; with 5 digits as serialno of DefaultNeXusPath when the scan snapshot has no serialno, e.g. /scan_00012 for Sardana scans">
+      <type xsi:type="pogoDsl:BooleanType"/>
+      <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
+      <DefaultPropValue>False</DefaultPropValue>
     </deviceProperties>
     <commands name="State" description="This command gets the device state (stored in its device_state data member) and returns it to the caller." execMethod="dev_state" displayLevel="OPERATOR" polledPeriod="0">
       <argin description="none">
@@ -72,6 +83,15 @@
       </argin>
       <argout description="">
         <type xsi:type="pogoDsl:VoidType"/>
+      </argout>
+      <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
+    </commands>
+    <commands name="SaveScan" description="request writing of the given blissdata scan, e.g. by a Sardana scan saver" execMethod="save_scan" displayLevel="OPERATOR" polledPeriod="0" isDynamic="false">
+      <argin description="blissdata scan key">
+        <type xsi:type="pogoDsl:StringType"/>
+      </argin>
+      <argout description="True if the scan is accepted">
+        <type xsi:type="pogoDsl:BooleanType"/>
       </argout>
       <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
     </commands>
