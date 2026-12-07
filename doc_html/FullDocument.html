@@ -18,6 +18,7 @@
 				<li> <a href="FullDocument.html#cmdStatus"> Status </a>
 				<li> <a href="FullDocument.html#cmdStart"> Start </a>
 				<li> <a href="FullDocument.html#cmdStop"> Stop </a>
+				<li> <a href="FullDocument.html#cmdSaveScan"> SaveScan </a>
 			</ul>
 			<li> <a href="FullDocument.html#attributes">   Attributes   </a>
 			<ul>
@@ -100,7 +101,7 @@
 	</tr>
 	<tr>
 		<td> RedisUrl </td>
-		<td> Dlissdata redis url </td>
+		<td> Blissdata redis url </td>
 		<td> String </td>
 		<td> redis://localhost:6380 <br> </td>
 	</tr>
@@ -125,7 +126,7 @@
 	<tr>
 		<td> PointSleepTime </td>
 		<td> sleep time between write point calls </td>
-		<td> double[] </td>
+		<td> double </td>
 		<td> 0.01 <br> </td>
 	</tr>
 	<tr>
@@ -139,7 +140,20 @@
 		<td> list of VDS plugins </td>
 		<td> String[] </td>
 		<td> lima <br>
-			asapo_stream <br> </td>
+			asapo_stream <br>
+			sardana_ref <br> </td>
+	</tr>
+	<tr>
+		<td> SaveRequestedScansOnly </td>
+		<td> write only scans requested with the SaveScan command, i.e. not all scans of the session </td>
+		<td> boolean </td>
+		<td> False <br> </td>
+	</tr>
+	<tr>
+		<td> SerialNoFromScanNumber </td>
+		<td> use _&lt;scan number&gt; with 5 digits as serialno of DefaultNeXusPath when the scan snapshot has no serialno, e.g. /scan_00012 for Sardana scans </td>
+		<td> boolean </td>
+		<td> False <br> </td>
 	</tr>
 </table>
 <br><br>
@@ -183,6 +197,13 @@
 		<td> DEV_VOID </td>
 		<td> OPERATOR </td>
 		<td> stop writing data </td>
+	</tr>
+	<tr>
+		<td> <a href="CmdSaveScan.html"> SaveScan </a> </td>
+		<td> DEV_STRING </td>
+		<td> DEV_BOOLEAN </td>
+		<td> OPERATOR </td>
+		<td> request writing of the given blissdata scan, e.g. by a Sardana scan saver </td>
 	</tr>
 </table>
 <br><br><hr>
@@ -353,6 +374,55 @@
 		<td> Output Argument </td>
 		<td> Tango::DEV_VOID </td>
 		<td>  </td>
+	</tr>
+	<tr>
+		<td> DisplayLevel </td>
+		<td> OPERATOR </td>
+		<td> .. </td>
+	</tr>
+	<tr>
+		<td> Inherited </td>
+		<td> false </td>
+		<td> .. </td>
+	</tr>
+	<tr>
+		<td> Abstract </td>
+		<td> false </td>
+		<td> .. </td>
+	</tr>
+	<tr>
+		<td> Polling Period </td>
+		<td> Not polled </td>
+		<td> .. </td>
+	</tr>
+<Tr BGCOLOR="#CCCCFF"><Td><Hr></Td><Td><Hr></Td><Td><Hr></Td></Tr>
+	<tr>
+		<td> Command allowed for </td>
+		<td> All states </td>
+		<td> .. </td>
+	</tr>
+</table>
+<br><br><hr>
+<a name="cmdSaveScan"> </a>
+<br><br><br>
+<font size="+1"><u><b> Command SaveScan : </b></u></font>
+<ul>
+	request writing of the given blissdata scan, e.g. by a Sardana scan saver
+</ul>
+<br><br><br>
+<Table Border=2 Cellpadding=3 CELLSPACING=0>
+	<tr bgcolor="#CCCCFF" class="TableHeadingColor">
+	<td colspan=0> <font size=+1> <center><b> SaveScan Definition </b></font></center></td>
+	</tr>
+	<tr>
+		<td> Input Argument </td>
+		<td> Tango::DEV_STRING </td>
+		<td> blissdata scan key </td>
+	</tr>
+	<tr>
+		<td> Output Argument </td>
+		<td> Tango::DEV_BOOLEAN </td>
+		<td> True if the scan is accepted </td>
 	</tr>
 	<tr>
 		<td> DisplayLevel </td>
