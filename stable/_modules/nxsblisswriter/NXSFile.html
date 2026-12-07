@@ -4,10 +4,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>nxsblisswriter.NXSFile &#8212; nxsblisswriter 0.19.0 documentation</title>
+    <title>nxsblisswriter.NXSFile &#8212; nxsblisswriter 0.20.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="../../_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="../../_static/documentation_options.js?v=cbfb3150"></script>
+    <script src="../../_static/documentation_options.js?v=b52c616d"></script>
     <script src="../../_static/doctools.js?v=9bcbadda"></script>
     <script src="../../_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="../../genindex.html" />
@@ -34,7 +34,7 @@
         </button>
         <a class="navbar-brand" href="../../index.html">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.19</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.20</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -109,6 +109,7 @@
       <li><a class="reference external" href="../../index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="../../index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="../../index/../../v0.20.0/index.html">v0.20.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.19.0/index.html">v0.19.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.18.0/index.html">v0.18.0</a></li>
       <li><a class="reference external" href="../../index/../../v0.17.0/index.html">v0.17.0</a></li>
@@ -663,6 +664,10 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="c1">#: (:obj:`list` &lt;:obj:`dict`&gt;) channels of the h5map stream datasets</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__h5map_channels</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="c1">#: (:obj:`list` &lt;:obj:`dict`&gt;) further h5map locations of streams</span>
+        <span class="c1">#:     with their own attributes, i.e. virtual datasets of the</span>
+        <span class="c1">#:     first locations at the end of the scan</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__stream_copies</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="c1">#: (:obj:`bool`) create the file structure with the nexdatas xml</span>
         <span class="c1">#:     dialect of pninexus, otherwise the xml is cured before</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">xml_report</span> <span class="o">=</span> <span class="n">XML_REPORT</span>
@@ -1029,12 +1034,15 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot; prepares cursors and datasets of the h5map stream datasets</span>
 
 <span class="sd">        A stream with more locations in the h5map is written into</span>
-<span class="sd">        its first location, the others are soft links to it.</span>
+<span class="sd">        its first location, the others are soft links to it.  Other</span>
+<span class="sd">        locations with their own attributes become virtual datasets of</span>
+<span class="sd">        the first location at the end of the scan.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__cursors</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__lbnames</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">__h5map_channels</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">__stream_copies</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">skipped</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
         <span class="k">for</span> <span class="n">ch</span> <span class="ow">in</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">info</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;datadesc&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
             <span class="k">if</span> <span class="s2">&quot;stream&quot;</span> <span class="ow">in</span> <span class="n">ch</span> <span class="ow">and</span> <span class="n">ch</span><span class="p">[</span><span class="s2">&quot;stream&quot;</span><span class="p">]</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;stream&quot;</span><span class="p">]:</span>
@@ -1048,6 +1056,10 @@
             <span class="k">try</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">first</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">create_soft_link</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">lnxpath</span><span class="p">,</span> <span class="n">first</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
+                    <span class="k">if</span> <span class="n">attrs</span> <span class="ow">and</span> <span class="n">first</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="p">:</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">__stream_copies</span><span class="o">.</span><span class="n">append</span><span class="p">({</span>
+                            <span class="s2">&quot;key&quot;</span><span class="p">:</span> <span class="n">key</span><span class="p">,</span> <span class="s2">&quot;nxpath&quot;</span><span class="p">:</span> <span class="n">lnxpath</span><span class="p">,</span>
+                            <span class="s2">&quot;source&quot;</span><span class="p">:</span> <span class="n">first</span><span class="p">[</span><span class="n">key</span><span class="p">],</span> <span class="s2">&quot;attributes&quot;</span><span class="p">:</span> <span class="n">attrs</span><span class="p">})</span>
                     <span class="k">continue</span>
                 <span class="n">stream</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">streams</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">stream</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">is_ref_stream</span><span class="p">(</span><span class="n">stream</span><span class="p">):</span>
@@ -1259,6 +1271,53 @@
                             <span class="n">link_path</span><span class="o">=</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">lnxpath</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]))</span></div>
 
 
+<div class="viewcode-block" id="NXSFile.create_stream_copies">
+<a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.create_stream_copies">[docs]</a>
+    <span class="k">def</span> <span class="nf">create_stream_copies</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot; replaces soft links to stream datasets by virtual datasets</span>
+<span class="sd">        of the whole stream datasets with their own attributes, i.e.</span>
+<span class="sd">        further h5map locations of streams with attributes</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">__stream_copies</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">root</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__mfile</span><span class="o">.</span><span class="n">root</span><span class="p">()</span>
+        <span class="k">for</span> <span class="n">cp</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">__stream_copies</span><span class="p">:</span>
+            <span class="n">path</span> <span class="o">=</span> <span class="s2">&quot;/&quot;</span> <span class="o">+</span> <span class="s2">&quot;/&quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">cp</span><span class="p">[</span><span class="s2">&quot;nxpath&quot;</span><span class="p">])</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">source</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__nxfields</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cp</span><span class="p">[</span><span class="s2">&quot;source&quot;</span><span class="p">])</span>
+                <span class="n">stream</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">__scan</span><span class="o">.</span><span class="n">streams</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cp</span><span class="p">[</span><span class="s2">&quot;key&quot;</span><span class="p">])</span>
+                <span class="k">if</span> <span class="n">source</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">stream</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">continue</span>
+                <span class="n">dtype</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
+                <span class="n">shape</span> <span class="o">=</span> <span class="p">[]</span> <span class="k">if</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;str&quot;</span><span class="p">,</span> <span class="s2">&quot;string&quot;</span><span class="p">]</span> <span class="ow">or</span> \
+                    <span class="n">dtype</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">PTH</span> <span class="k">else</span> \
+                    <span class="nb">list</span><span class="p">(</span><span class="n">source</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">current_dimensions</span><span class="p">)</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">shape</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
+                    <span class="c1"># strings and empty datasets stay soft links</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                        <span class="s2">&quot;NXSFile::create_stream_copies() - &quot;</span>
+                        <span class="s2">&quot;</span><span class="si">%s</span><span class="s2"> stays a link to </span><span class="si">%s</span><span class="s2">&quot;</span> <span class="o">%</span> <span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">cp</span><span class="p">[</span><span class="s2">&quot;source&quot;</span><span class="p">]))</span>
+                    <span class="k">continue</span>
+                <span class="n">vmap</span> <span class="o">=</span> <span class="p">{</span>
+                    <span class="s2">&quot;filename&quot;</span><span class="p">:</span> <span class="s2">&quot;.&quot;</span><span class="p">,</span> <span class="s2">&quot;path&quot;</span><span class="p">:</span> <span class="n">cp</span><span class="p">[</span><span class="s2">&quot;source&quot;</span><span class="p">],</span>
+                    <span class="s2">&quot;view&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;dataspace&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;shape&quot;</span><span class="p">:</span> <span class="n">shape</span><span class="p">}},</span>
+                    <span class="s2">&quot;sourceview&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;dataspace&quot;</span><span class="p">:</span> <span class="p">{</span><span class="s2">&quot;shape&quot;</span><span class="p">:</span> <span class="n">shape</span><span class="p">}}}</span>
+                <span class="n">grp</span> <span class="o">=</span> <span class="n">root</span>
+                <span class="k">for</span> <span class="n">gn</span> <span class="ow">in</span> <span class="n">cp</span><span class="p">[</span><span class="s2">&quot;nxpath&quot;</span><span class="p">][:</span><span class="o">-</span><span class="mi">1</span><span class="p">]:</span>
+                    <span class="n">grp</span> <span class="o">=</span> <span class="n">grp</span><span class="o">.</span><span class="n">get_group</span><span class="p">(</span><span class="n">gn</span><span class="p">)</span>
+                <span class="n">h5cpp</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">base</span><span class="o">=</span><span class="n">grp</span><span class="p">,</span>
+                                  <span class="n">path</span><span class="o">=</span><span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">cp</span><span class="p">[</span><span class="s2">&quot;nxpath&quot;</span><span class="p">][</span><span class="o">-</span><span class="mi">1</span><span class="p">]))</span>
+                <span class="n">vds</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">create_groupvds</span><span class="p">(</span>
+                    <span class="n">root</span><span class="p">,</span> <span class="n">cp</span><span class="p">[</span><span class="s2">&quot;nxpath&quot;</span><span class="p">],</span> <span class="n">dtype</span><span class="p">,</span> <span class="n">shape</span><span class="p">,</span> <span class="p">[</span><span class="n">vmap</span><span class="p">])</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span><span class="o">.</span><span class="n">write_attributes</span><span class="p">(</span>
+                    <span class="n">vds</span><span class="p">,</span> <span class="p">{</span><span class="s2">&quot;type&quot;</span><span class="p">:</span> <span class="s2">&quot;dataset&quot;</span><span class="p">,</span>
+                          <span class="s2">&quot;attributes&quot;</span><span class="p">:</span> <span class="n">cp</span><span class="p">[</span><span class="s2">&quot;attributes&quot;</span><span class="p">]})</span>
+            <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_streams</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                    <span class="s2">&quot;NXSFile::create_stream_copies() - </span><span class="si">%s</span><span class="s2">: </span><span class="si">%s</span><span class="s2">&quot;</span>
+                    <span class="o">%</span> <span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">e</span><span class="p">)))</span></div>
+
+
 <div class="viewcode-block" id="NXSFile.updateVDS">
 <a class="viewcode-back" href="../../nxsblisswriter.html#nxsblisswriter.NXSFile.NXSFile.updateVDS">[docs]</a>
     <span class="k">def</span> <span class="nf">updateVDS</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -1431,6 +1490,7 @@
                 <span class="k">continue</span>
             <span class="k">break</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">create_datasource_links</span><span class="p">([</span><span class="s2">&quot;STEP&quot;</span><span class="p">,</span> <span class="s2">&quot;FINAL&quot;</span><span class="p">])</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">create_stream_copies</span><span class="p">()</span>
         <span class="n">ddesc</span> <span class="o">=</span> <span class="n">si</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;datadesc&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">ddesc</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">__h5map</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span>
@@ -1539,7 +1599,9 @@
         <span class="n">dcpl</span> <span class="o">=</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">property</span><span class="o">.</span><span class="n">DatasetCreationList</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">shape</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="s2">&quot;shape&quot;</span><span class="p">):</span>
             <span class="n">shape</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">shape</span>
-        <span class="k">elif</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;str&quot;</span><span class="p">,</span> <span class="s2">&quot;unicode&quot;</span><span class="p">,</span> <span class="s2">&quot;string&quot;</span><span class="p">]:</span>
+        <span class="k">elif</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">&quot;str&quot;</span><span class="p">,</span> <span class="s2">&quot;unicode&quot;</span><span class="p">,</span> <span class="s2">&quot;string&quot;</span><span class="p">]</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">shape</span><span class="p">:</span>
+            <span class="c1"># strings without a shape, e.g. snapshot values,</span>
+            <span class="c1"># strings of stream channels are extensible datasets</span>
             <span class="n">dataspace</span> <span class="o">=</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">dataspace</span><span class="o">.</span><span class="n">Scalar</span><span class="p">()</span>
             <span class="n">field</span> <span class="o">=</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">node</span><span class="o">.</span><span class="n">Dataset</span><span class="p">(</span>
                 <span class="n">grp</span><span class="p">,</span> <span class="n">h5cpp</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">PTH</span><span class="p">[</span><span class="n">dtype</span><span class="p">],</span> <span class="n">dataspace</span><span class="p">,</span>

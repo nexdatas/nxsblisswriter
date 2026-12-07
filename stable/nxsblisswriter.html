@@ -5,10 +5,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>nxsblisswriter package &#8212; nxsblisswriter 0.19.0 documentation</title>
+    <title>nxsblisswriter package &#8212; nxsblisswriter 0.20.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=fa44fd50" />
     <link rel="stylesheet" type="text/css" href="_static/bootstrap-sphinx.css?v=4468db6d" />
-    <script src="_static/documentation_options.js?v=cbfb3150"></script>
+    <script src="_static/documentation_options.js?v=b52c616d"></script>
     <script src="_static/doctools.js?v=9bcbadda"></script>
     <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <link rel="index" title="Index" href="genindex.html" />
@@ -36,7 +36,7 @@
         </button>
         <a class="navbar-brand" href="index.html">
           nxsblisswriter</a>
-        <span class="navbar-text navbar-version pull-left"><b>0.19</b></span>
+        <span class="navbar-text navbar-version pull-left"><b>0.20</b></span>
       </div>
 
         <div class="collapse navbar-collapse nav-collapse">
@@ -91,6 +91,7 @@
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_groupvds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_groupvds()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_ref_dataset"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_ref_dataset()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_soft_link"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_soft_link()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_stream_copies"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_stream_copies()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_vds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_vds()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.cure_vmaps"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_vmaps()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.cure_xml"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_xml()</span></code></a></li>
@@ -250,6 +251,7 @@
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_groupvds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_groupvds()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_ref_dataset"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_ref_dataset()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_soft_link"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_soft_link()</span></code></a></li>
+<li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_stream_copies"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_stream_copies()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.create_vds"><code class="docutils literal notranslate"><span class="pre">NXSFile.create_vds()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.cure_vmaps"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_vmaps()</span></code></a></li>
 <li><a class="reference internal" href="#nxsblisswriter.NXSFile.NXSFile.cure_xml"><code class="docutils literal notranslate"><span class="pre">NXSFile.cure_xml()</span></code></a></li>
@@ -363,6 +365,7 @@
       <li><a class="reference external" href="index/../../latest/index.html">v:latest</a></li>
       <li><a class="reference external" href="index/../../stable/index.html">v:stable</a></li>
       
+      <li><a class="reference external" href="index/../../v0.20.0/index.html">v0.20.0</a></li>
       <li><a class="reference external" href="index/../../v0.19.0/index.html">v0.19.0</a></li>
       <li><a class="reference external" href="index/../../v0.18.0/index.html">v0.18.0</a></li>
       <li><a class="reference external" href="index/../../v0.17.0/index.html">v0.17.0</a></li>
@@ -617,6 +620,14 @@ datasets</p>
 </ul>
 </dd>
 </dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="nxsblisswriter.NXSFile.NXSFile.create_stream_copies">
+<span class="sig-name descname"><span class="pre">create_stream_copies</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.create_stream_copies"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.create_stream_copies" title="Link to this definition">¶</a></dt>
+<dd><p>replaces soft links to stream datasets by virtual datasets
+of the whole stream datasets with their own attributes, i.e.
+further h5map locations of streams with attributes</p>
 </dd></dl>
 
 <dl class="py method">
@@ -883,7 +894,9 @@ and the scan points does not fail with
 <span class="sig-name descname"><span class="pre">prepare_h5map_channels</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="_modules/nxsblisswriter/NXSFile.html#NXSFile.prepare_h5map_channels"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#nxsblisswriter.NXSFile.NXSFile.prepare_h5map_channels" title="Link to this definition">¶</a></dt>
 <dd><p>prepares cursors and datasets of the h5map stream datasets</p>
 <p>A stream with more locations in the h5map is written into
-its first location, the others are soft links to it.</p>
+its first location, the others are soft links to it.  Other
+locations with their own attributes become virtual datasets of
+the first location at the end of the scan.</p>
 </dd></dl>
 
 <dl class="py method">
