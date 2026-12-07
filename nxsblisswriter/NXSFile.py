@@ -496,6 +496,10 @@ class NXSFile:
         self.__h5map = None
         #: (:obj:`list` <:obj:`dict`>) channels of the h5map stream datasets
         self.__h5map_channels = []
+        #: (:obj:`list` <:obj:`dict`>) further h5map locations of streams
+        #:     with their own attributes, i.e. virtual datasets of the
+        #:     first locations at the end of the scan
+        self.__stream_copies = []
         #: (:obj:`bool`) create the file structure with the nexdatas xml
         #:     dialect of pninexus, otherwise the xml is cured before
         self.xml_report = XML_REPORT
@@ -821,12 +825,15 @@ class NXSFile:
         """ prepares cursors and datasets of the h5map stream datasets
 
         A stream with more locations in the h5map is written into
-        its first location, the others are soft links to it.
+        its first location, the others are soft links to it.  Other
+        locations with their own attributes become virtual datasets of
+        the first location at the end of the scan.
         """
         self.__cursors = {}
         self.__nxfields = {}
         self.__lbnames = {}
         self.__h5map_channels = []
+        self.__stream_copies = []
         skipped = set()
         for ch in (self.__scan.info.get("datadesc") or {}).values():
             if "stream" in ch and ch["stream"] not in ["stream"]:
@@ -840,6 +847,10 @@ class NXSFile:
             try:
                 if key in first:
                     self.create_soft_link(root, lnxpath, first[key])
+                    if attrs and first[key] in self.__nxfields:
+                        self.__stream_copies.append({
+                            "key": key, "nxpath": lnxpath,
+                            "source": first[key], "attributes": attrs})
                     continue
                 stream = self.__scan.streams.get(key)
                 if stream is not None and self.is_ref_stream(stream):
@@ -1032,6 +1043,50 @@ class NXSFile:
                             link_base=grp,
                             link_path=h5cpp.Path(lnxpath[-1]))
 
+    def create_stream_copies(self):
+        """ replaces soft links to stream datasets by virtual datasets
+        of the whole stream datasets with their own attributes, i.e.
+        further h5map locations of streams with attributes
+        """
+        if not self.__stream_copies or self.__h5map is None:
+            return
+        root = self.__mfile.root()
+        for cp in self.__stream_copies:
+            path = "/" + "/".join(cp["nxpath"])
+            try:
+                source = self.__nxfields.get(cp["source"])
+                stream = self.__scan.streams.get(cp["key"])
+                if source is None or stream is None:
+                    continue
+                dtype = str(stream.dtype)
+                shape = [] if dtype in ["str", "string"] or \
+                    dtype not in PTH else \
+                    list(source.dataspace.current_dimensions)
+                if not shape or not shape[0]:
+                    # strings and empty datasets stay soft links
+                    self._streams.info(
+                        "NXSFile::create_stream_copies() - "
+                        "%s stays a link to %s" % (path, cp["source"]))
+                    continue
+                vmap = {
+                    "filename": ".", "path": cp["source"],
+                    "view": {"dataspace": {"shape": shape}},
+                    "sourceview": {"dataspace": {"shape": shape}}}
+                grp = root
+                for gn in cp["nxpath"][:-1]:
+                    grp = grp.get_group(gn)
+                h5cpp.node.remove(base=grp,
+                                  path=h5cpp.Path(cp["nxpath"][-1]))
+                vds = self.create_groupvds(
+                    root, cp["nxpath"], dtype, shape, [vmap])
+                self.__h5map.write_attributes(
+                    vds, {"type": "dataset",
+                          "attributes": cp["attributes"]})
+            except Exception as e:
+                self._streams.error(
+                    "NXSFile::create_stream_copies() - %s: %s"
+                    % (path, str(e)))
+
     def updateVDS(self):
         """ prepare cursors
         """
@@ -1193,6 +1248,7 @@ class NXSFile:
                 continue
             break
         self.create_datasource_links(["STEP", "FINAL"])
+        self.create_stream_copies()
         ddesc = si.get("datadesc") or {}
         if not ddesc and self.__h5map is None:
             return
