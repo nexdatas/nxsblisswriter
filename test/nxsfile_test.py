@@ -395,6 +395,43 @@ class NXSFileTest(unittest.TestCase):
             if fpath.exists():
                 os.remove(fpath)
 
+    # channel attributes test
+    # \brief add_attributes skips empty lists, e.g. plot_axes of sardana
+    def test_add_attributes_empty_list(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        fd, fname = tempfile.mkstemp(suffix=".nxs")
+        os.close(fd)
+        os.remove(fname)
+        fpath = pathlib.Path(fname)
+
+        nxfl = NXSFile(FakeScan({"snapshot": {}}), fpath, self.__streams)
+        try:
+            nxfl.create_file_structure()
+            root = nxfl._NXSFile__mfile.root()
+            data = nxfl.create_groupfield(
+                root, ["entry:NXentry", "ct01"],
+                "float64", value=None, shape=[0], chunk=[1])
+
+            nxfl.add_attributes(data, {
+                "label": "ct01", "name": "ct01", "shape": [],
+                "plot_axes": [], "nested": [[]],
+                "units": "s", "axes": ["mot01", "mot02"]})
+
+            attrs = data.attributes
+            names = [attrs[i].name for i in range(attrs.size)]
+            # empty lists have no type, they are skipped
+            self.assertTrue("plot_axes" not in names)
+            self.assertTrue("nested" not in names)
+            # other attributes are written
+            self.assertTrue("units" in names)
+            self.assertTrue("axes" in names)
+            nxfl.close()
+        finally:
+            if fpath.exists():
+                os.remove(fpath)
+
     # append mode test - regression test for issue #77
     # \brief create_nexus_file opens an existing file so that root exists
     def test_create_nexus_file_append_existing(self):

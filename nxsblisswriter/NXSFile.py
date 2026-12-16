@@ -1125,9 +1125,13 @@ class NXSFile:
             for anm in attrs:
                 avl = item[anm]
                 if isinstance(avl, list):
-                    av = avl[0]
+                    av = avl
                     while isinstance(av, list) and len(av):
                         av = av[0]
+                    if isinstance(av, list):
+                        # an empty list, e.g. plot_axes of sardana
+                        # channels, has no type
+                        continue
                     dtp = str(type(av).__name__)
                 elif hasattr(avl, "dtype"):
                     dtp = str(avl.dtype.__name__)
