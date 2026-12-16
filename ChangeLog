@@ -1,3 +1,7 @@
+2026-12-16 Jan Kotanski <jankotan@gmail.com>
+	* skip channel attributes with empty lists, e.g. ``plot_axes`` of sardana channels, the attribute type was taken from the first list item so that writing of scans without h5maps stopped with ``list index out of range``
+	* tagged as v0.20.1
+
 2026-12-07 Jan Kotanski <jankotan@gmail.com>
 	* store further h5map locations of streams with their own attributes, e.g. STEP fields of NXSRecSelector profiles with StepAttributes=dataset, as virtual datasets of the first locations at the end of the scan, instead of soft links without attributes
 	* write string streams into extensible datasets with one string per scan point, string datasets of streams were scalar so that their values could not be written
