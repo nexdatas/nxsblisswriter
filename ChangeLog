@@ -1,3 +1,7 @@
+2026-12-31 Jan Kotanski <jankotan@gmail.com>
+	* blissdata 2.5: streams of plugins which nxsblisswriter does not write itself, e.g. lima2, written by the writers of their blissdata plugins (writer_cls) after the scan, with h5py and the attributes of the h5map or of the channel description; the plugin_writers option of create_nexus_file and NXSFile (default: True); without blissdata 2.5, h5py or writer_cls as before
+	* tagged as v0.21.0
+
 2026-12-16 Jan Kotanski <jankotan@gmail.com>
 	* skip channel attributes with empty lists, e.g. ``plot_axes`` of sardana channels, the attribute type was taken from the first list item so that writing of scans without h5maps stopped with ``list index out of range``
 	* tagged as v0.20.1

@@ -49,7 +49,13 @@ try:
 except ImportError:
     h5py = None
 
-from .H5Map import H5MapWriter, select_h5map
+try:
+    # blissdata >= 2.5: plugins with writers of their streams
+    from blissdata.streams.plugins import load_plugin
+except ImportError:
+    load_plugin = None
+
+from .H5Map import H5MapWriter, select_h5map, decode, h5_value
 # from blissdata.exceptions import NoScanAvailable
 
 
@@ -125,6 +131,32 @@ def stream_plugin(stream):
     """
     try:
         return stream.plugin
+    except Exception:
+        return None
+
+
+#: (:obj:`list` <:obj:`str`>) plugins of streams written by nxsblisswriter
+#:    itself, i.e. as datasets of their values
+NATIVE_PLUGINS = ["default", None]
+
+
+def plugin_writer_class(stream):
+    """ provides the writer class of the blissdata plugin of a stream,
+    i.e. ``writer_cls`` of the plugin module (blissdata >= 2.5)
+
+    :param stream: blissdata stream
+    :type stream: :class:`blissdata.streams.BaseStream`
+    :returns: writer class or None
+    :rtype: :obj:`type`
+    """
+    if load_plugin is None:
+        return None
+    plugin = stream_plugin(stream)
+    if not plugin:
+        return None
+    try:
+        module = load_plugin(plugin)
+        return getattr(module, "writer_cls", None) if module else None
     except Exception:
         return None
 
@@ -389,7 +421,8 @@ def create_nexus_file(scan,
                       "instrument:NXinstrument/collection",
                       vmaps_shape_plugins=None,
                       vds_plugins=None,
-                      serialno_from_scan_number=False):
+                      serialno_from_scan_number=False,
+                      plugin_writers=True):
     """ open nexus file
 
     :param scan: blissdata scan
@@ -406,6 +439,9 @@ def create_nexus_file(scan,
         as ``serialno`` when the scan snapshot does not provide it,
         e.g. ``/scan_00012`` for Sardana scans as the NeXus file recorder
     :type serialno_from_scan_number: :obj:`bool`
+    :param plugin_writers: streams of other plugins written by the writers
+        of their blissdata plugins (blissdata >= 2.5)
+    :type plugin_writers: :obj:`bool`
     :returns: nexus file object
     :rtype: :obj:`NXSFile`
     """
@@ -430,7 +466,8 @@ def create_nexus_file(scan,
                     streams,
                     default_nexus_path.format(
                         number=number, serialno=serialno, entryname=entryname),
-                    vmaps_shape_plugins, vds_plugins
+                    vmaps_shape_plugins, vds_plugins,
+                    plugin_writers=plugin_writers
                     )
     # append mode: open the existing file so that its root is available,
     # otherwise create a new file structure
@@ -448,7 +485,8 @@ class NXSFile:
                  "instrument:NXinstrument/collection",
                  vmaps_shape_plugins=None,
                  vds_plugins=None,
-                 max_write_interval=1):
+                 max_write_interval=1,
+                 plugin_writers=True):
         """ constructor
 
         :param scan: blissdata scan
@@ -465,6 +503,10 @@ class NXSFile:
         :type vds_plugins: :obj:`list` <:obj:`str`>
         :param max_write_interval: max write interval
         :type max_write_interval: :obj:`int`
+        :param plugin_writers: streams of plugins without the native
+            writing, e.g. lima2, written by the writers of their
+            blissdata plugins (blissdata >= 2.5) after the scan
+        :type plugin_writers: :obj:`bool`
         """
         self.__scan = scan
         self.__fpath = fpath
@@ -482,6 +524,12 @@ class NXSFile:
         self.__vds = {}
         #: (:obj:`list` <:obj:`str`>) vds plugins
         self.__vds_plugins = vds_plugins or list(VDS_PLUGINS)
+        #: (:obj:`bool`) streams of other plugins written by the writers
+        #:     of their blissdata plugins (blissdata >= 2.5)
+        self.__plugin_writers = plugin_writers
+        #: (:obj:`dict` <:obj:`str`, :obj:`dict`>) plugin writers of streams
+        #:     with their nexus paths and attributes
+        self.__pwriters = {}
         #: (:obj:`dict` <:obj:`str`, :class:`Cursor`>) cursors of raw
         #:     events of reference streams, e.g. sardana_ref
         self.__ref_cursors = {}
@@ -783,6 +831,10 @@ class NXSFile:
                     except Exception:
                         self.add_ref_stream(key, stream, lnxpath)
                     continue
+                wcls = self.plugin_writer(stream)
+                if wcls is not None:
+                    if self.add_plugin_stream(key, stream, lnxpath, wcls, ch):
+                        continue
                 self.__cursors[key] = stream.cursor()
                 shape = [0] + list(stream.shape)
                 chunk = [1] + list(stream.shape)
@@ -868,6 +920,12 @@ class NXSFile:
                         "no stream %s of %s" % (key, h5path))
                     continue
                 first[key] = h5path
+                wcls = self.plugin_writer(stream)
+                if wcls is not None and self.add_plugin_stream(
+                        key, stream, lnxpath, wcls, h5map=attrs):
+                    # read in write_scan_points for the plugin writer
+                    self.__h5map_channels.append({"label": key, "name": key})
+                    continue
                 dtype = str(stream.dtype)
                 if dtype == "string":
                     dtype = "str"
@@ -894,6 +952,131 @@ class NXSFile:
                 self._streams.error(
                     "NXSFile::prepare_h5map_channels() - %s %s: %s"
                     % (key, h5path, str(e)))
+
+    def plugin_writer(self, stream):
+        """ provides the writer class for a stream written by its blissdata
+        plugin, i.e. a stream of a plugin which nxsblisswriter does not
+        write itself, with ``writer_cls`` (blissdata >= 2.5, h5py)
+
+        :param stream: blissdata stream
+        :type stream: :class:`blissdata.streams.BaseStream`
+        :returns: writer class or None
+        :rtype: :obj:`type`
+        """
+        if not self.__plugin_writers or h5py is None:
+            return None
+        plugin = stream_plugin(stream)
+        if plugin in NATIVE_PLUGINS or plugin in self.__vds_plugins or \
+           plugin in REF_PLUGINS:
+            return None
+        return plugin_writer_class(stream)
+
+    def add_plugin_stream(self, key, stream, lnxpath, wcls, desc=None,
+                          h5map=None):
+        """ registers a stream written by the writer of its plugin
+
+        The writer gets the data during the scan and writes it after
+        the scan, when the file is closed by nxsblisswriter.
+
+        :param key: stream name
+        :type key: :obj:`str`
+        :param stream: blissdata stream
+        :type stream: :class:`blissdata.streams.BaseStream`
+        :param lnxpath: nexus path
+        :type lnxpath: :obj:`list` <:obj:`str`>
+        :param wcls: writer class of the plugin
+        :type wcls: :obj:`type`
+        :param desc: channel description with attributes
+        :type desc: :obj:`dict` <:obj:`str`, `any`>
+        :param h5map: h5map attributes
+        :type h5map: :obj:`dict` <:obj:`str`, `any`>
+        """
+        h5path = "/" + "/".join(
+            [nd.split(":")[0] for nd in lnxpath if nd])
+        try:
+            writer = wcls(stream, str(self.__fpath), h5path)
+        except Exception as e:
+            self._streams.error(
+                "NXSFile::add_plugin_stream() - %s: %s" % (key, str(e)))
+            return False
+        self.__pwriters[key] = {
+            "writer": writer, "nxpath": lnxpath, "h5path": h5path,
+            "desc": desc or {}, "h5map": h5map or {}}
+        self.__cursors[key] = stream.cursor()
+        self._streams.info(
+            "NXSFile::add_plugin_stream() - %s written by the %s plugin "
+            "at %s" % (key, stream_plugin(stream), h5path))
+        return True
+
+    def write_plugin_streams(self):
+        """ writes the streams of the plugin writers, after the scan with
+        h5py, when the file is closed by nxsblisswriter
+        """
+        if not self.__pwriters:
+            return
+        try:
+            fl = h5py.File(str(self.__fpath), "a")
+        except Exception as e:
+            self._streams.error(
+                "NXSFile::write_plugin_streams() - %s" % str(e))
+            self.__pwriters = {}
+            return
+        with fl:
+            for key, pw in self.__pwriters.items():
+                try:
+                    self.create_h5py_groups(fl, pw["nxpath"])
+                    pw["writer"].flush(fl)
+                    node = pw["writer"].close(fl)
+                    if node is not None:
+                        self.add_h5py_attributes(node, pw["desc"])
+                        for name, value in (pw["h5map"] or {}).items():
+                            node.attrs[name] = h5_value(decode(value))
+                except Exception as e:
+                    self._streams.error(
+                        "NXSFile::write_plugin_streams() - %s %s: %s"
+                        % (key, pw["h5path"], str(e)))
+        self.__pwriters = {}
+
+    @classmethod
+    def create_h5py_groups(cls, fl, lnxpath):
+        """ creates the parent groups of a nexus path with h5py
+
+        :param fl: h5py file
+        :type fl: :class:`h5py.File`
+        :param lnxpath: nexus path, e.g. ['entry:NXentry', 'data']
+        :type lnxpath: :obj:`list` <:obj:`str`>
+        """
+        grp = fl
+        for node in [nd for nd in lnxpath if nd][:-1]:
+            name, _, nxclass = node.partition(":")
+            if name not in grp:
+                grp = grp.create_group(name)
+                if nxclass:
+                    grp.attrs["NX_class"] = nxclass
+            else:
+                grp = grp[name]
+
+    @classmethod
+    def add_h5py_attributes(cls, node, item):
+        """ adds attributes of a channel description with h5py
+
+        :param node: h5py dataset
+        :type node: :class:`h5py.Dataset`
+        :param item: channel descrition
+        :type item: :obj:`dict` <:obj:`str`, `any`>
+        """
+        for anm in set(item.keys()) - NOATTRS:
+            avl = item[anm]
+            if isinstance(avl, list) and not avl:
+                continue
+            nanm = ATTRDESC.get(anm, anm)
+            try:
+                node.attrs[nanm] = avl
+            except Exception:
+                try:
+                    node.attrs[nanm] = str(avl)
+                except Exception:
+                    pass
 
     def is_ref_stream(self, stream):
         """ checks if a stream provides references to frames which are
@@ -1177,6 +1360,15 @@ class NXSFile:
                 eos.add(ch["label"])
                 continue
                 # raise
+            if ch["label"] in self.__pwriters:
+                # the plugin writer gets the view of its plugin
+                try:
+                    self.__pwriters[ch["label"]]["writer"].append(val)
+                except Exception as e:
+                    self._streams.error(
+                        "NXSFile::write_scan_points() - %s: %s"
+                        % (ch["label"], str(e)))
+                continue
             try:
                 try:
                     key = ch["label"]
@@ -2064,10 +2256,14 @@ class NXSFile:
     def close(self):
         """ close file
         """
+        # no open h5cpp objects of the file, e.g. datasets, which would
+        # keep the file open for the plugin writers
+        self.__cursors = {}
+        self.__nxfields = {}
+        self.__lbnames = {}
         root = self.__mfile.root()
         root.close()
         self.__mfile.close()
         self.__mfile = None
-        self.__cursors = {}
-        self.__nxfields = {}
-        self.__lbnames = {}
+        # the streams of the plugin writers with h5py, the file is closed
+        self.write_plugin_streams()
