@@ -63,6 +63,11 @@ class NXSBlissWriter(Device):
             - use _<scan number> as serialno of DefaultNeXusPath when
               the scan snapshot has no serialno, e.g. for Sardana scans
             - Type:'bool'
+        PluginWriters
+            - streams of plugins without the native writing, e.g. lima2,
+              written by the writers of their blissdata plugins
+              (blissdata >= 2.5)
+            - Type:'bool'
     """
 
     # -----------------
@@ -125,6 +130,14 @@ class NXSBlissWriter(Device):
         "DefaultNeXusPath when the scan snapshot has no serialno, "
         "e.g. /scan_00012 for Sardana scans"
     )
+
+    PluginWriters = device_property(
+        dtype='bool',
+        default_value=True,
+        doc="streams of plugins without the native writing, e.g. lima2, "
+        "written by the writers of their blissdata plugins "
+        "(blissdata >= 2.5)"
+    )
     # ----------
     # Attributes
     # ----------
@@ -152,7 +165,8 @@ class NXSBlissWriter(Device):
             self.VDSPlugins,
             self,
             requested_scans_only=self.SaveRequestedScansOnly,
-            serialno_from_scan_number=self.SerialNoFromScanNumber
+            serialno_from_scan_number=self.SerialNoFromScanNumber,
+            plugin_writers=self.PluginWriters
         )
         self.Start()
 

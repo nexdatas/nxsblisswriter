@@ -454,6 +454,33 @@ class NXSWriterServiceTest(unittest.TestCase):
             svc.join_scans(stop=True)
             self.assertEqual(calls[-1][-1], flag)
 
+    def test_save_scan_plugin_writers(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        calls = []
+
+        def create_nexus_file(scan, *args, **kwargs):
+            calls.append(kwargs)
+
+        orig = NXSWriterServiceModule.create_nexus_file
+        NXSWriterServiceModule.create_nexus_file = create_nexus_file
+        self.addCleanup(
+            setattr, NXSWriterServiceModule, "create_nexus_file", orig)
+        for kwargs, expected in [({}, True),
+                                 ({"plugin_writers": True}, True),
+                                 ({"plugin_writers": False}, False)]:
+            ds = MockDataStore()
+            svc = NXSWriterService(
+                self._NXSWriterServiceTest__url, "__all__", 0, datastore=ds,
+                **kwargs)
+            ds.scan = MockPreparedScan(
+                {"save": True, "filename": "/tmp/nxsbw_save.nxs"})
+            svc._NXSWriterService__running = True
+            self.assertTrue(svc.save_scan("scankey"))
+            svc.join_scans(stop=True)
+            self.assertEqual(calls[-1].get("plugin_writers"), expected)
+
 
 if __name__ == '__main__':
     unittest.main()

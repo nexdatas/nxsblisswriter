@@ -50,7 +50,7 @@ class NXSWriterService:
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
                  server=None, datastore=None, requested_scans_only=False,
-                 serialno_from_scan_number=False):
+                 serialno_from_scan_number=False, plugin_writers=True):
         """ constructor
 
         :param redis_url: blissdata redis url
@@ -81,6 +81,11 @@ class NXSWriterService:
         :param serialno_from_scan_number: use the scan number as serialno
                                           when the snapshot has no serialno
         :type serialno_from_scan_number: :obj:`bool`
+        :param plugin_writers: streams of plugins without the native
+                               writing, e.g. lima2, written by the
+                               writers of their blissdata plugins
+                               (blissdata >= 2.5)
+        :type plugin_writers: :obj:`bool`
         """
         #: (:class:`StreamSet` or :class:`tango.LatestDeviceImpl`) stream set
         self._streams = StreamSet(weakref.ref(server) if server else None)
@@ -115,6 +120,8 @@ class NXSWriterService:
         self.__sws = {}
         #: (:obj:`bool`) use the scan number as serialno by default
         self.__serialno_from_scan_number = serialno_from_scan_number
+        #: (:obj:`bool`) streams of other plugins written by their writers
+        self.__plugin_writers = plugin_writers
         #: (:obj:`bool`) write only scans requested with save_scan
         self.__requested_scans_only = requested_scans_only
         #: (:class:`collections.deque` <:obj:`str`>) keys of the last
@@ -194,6 +201,7 @@ class NXSWriterService:
                 self.__vmaps_shape_plugins,
                 self.__vds_plugins,
                 self.__serialno_from_scan_number,
+                plugin_writers=self.__plugin_writers,
             )
             self.__sws[key] = sw
             sw.start()
@@ -285,7 +293,7 @@ class ScanWriter(threading.Thread):
                  "instrument:NXinstrument/collection",
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
-                 serialno_from_scan_number=False):
+                 serialno_from_scan_number=False, plugin_writers=True):
         """ constructor
 
         :param scan: blissdata redis url
@@ -305,6 +313,11 @@ class ScanWriter(threading.Thread):
         :param serialno_from_scan_number: use the scan number as serialno
                                           when the snapshot has no serialno
         :type serialno_from_scan_number: :obj:`bool`
+        :param plugin_writers: streams of plugins without the native
+                               writing, e.g. lima2, written by the
+                               writers of their blissdata plugins
+                               (blissdata >= 2.5)
+        :type plugin_writers: :obj:`bool`
         """
         threading.Thread.__init__(self)
         #: (:class:`Scan`) blissdata scan
@@ -327,6 +340,8 @@ class ScanWriter(threading.Thread):
         self.__vds_plugins = vds_plugins or list(VDS_PLUGINS)
         #: (:obj:`bool`) use the scan number as serialno by default
         self.__serialno_from_scan_number = serialno_from_scan_number
+        #: (:obj:`bool`) streams of other plugins written by their writers
+        self.__plugin_writers = plugin_writers
         #: (:obj:`list`<:obj:`str`>) error list
         self.errors = []
         #: (:class:`threading.Lock`) threading lock
@@ -357,7 +372,8 @@ class ScanWriter(threading.Thread):
                 self.__default_nexus_path,
                 self.__vmaps_shape_plugins,
                 self.__vds_plugins,
-                self.__serialno_from_scan_number
+                self.__serialno_from_scan_number,
+                plugin_writers=self.__plugin_writers
             )
 
             if nxsfl is None:
