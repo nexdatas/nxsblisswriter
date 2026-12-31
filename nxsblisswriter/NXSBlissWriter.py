@@ -66,7 +66,9 @@ class NXSBlissWriter(Device):
         PluginWriters
             - streams of plugins without the native writing, e.g. lima2,
               written by the writers of their blissdata plugins
-              (blissdata >= 2.5)
+              (blissdata >= 2.5) after the scan; a writer which
+              buffers its data, i.e. not only frame references, keeps
+              it in memory until the end of the scan
             - Type:'bool'
     """
 
@@ -136,7 +138,9 @@ class NXSBlissWriter(Device):
         default_value=True,
         doc="streams of plugins without the native writing, e.g. lima2, "
         "written by the writers of their blissdata plugins "
-        "(blissdata >= 2.5)"
+        "(blissdata >= 2.5) after the scan; a writer which buffers its "
+        "data, i.e. not only frame references, keeps it in memory until "
+        "the end of the scan"
     )
     # ----------
     # Attributes

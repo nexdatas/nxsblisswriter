@@ -1473,6 +1473,160 @@ class PluginWriterTest(unittest.TestCase):
             link = fl.get("/entry/instrument/det01", getlink=True)
             self.assertIsInstance(link, h5py.SoftLink)
 
+    def test_broken_location_continues(self):
+        # one broken further location does not stop the other ones
+        h5map = self.second_location({"interpretation": "x"})
+        entry = h5map["children"]["entry"]["children"]
+        entry["data"]["children"]["frames"] = {
+            "type": "dataset",
+            "value": {"type": "stream", "stream": "det01"},
+            "attributes": {"interpretation": "y"}}
+        original = NXSFile.write_plugin_copy
+
+        def broken(nxfl, fl, cp, node):
+            if cp["h5path"] == "/entry/data/det01":
+                raise RuntimeError("broken location")
+            return original(nxfl, fl, cp, node)
+        with patch.object(NXSFile, "write_plugin_copy", autospec=True,
+                          side_effect=broken):
+            frames = self.write("lima2", h5map=h5map)
+        self.assertTrue(any("broken location" in m[1]
+                            for m in self.errors()))
+        with h5py.File(self.fname, "r") as fl:
+            vds = fl["/entry/data/frames"]
+            self.assertTrue(vds.is_virtual)
+            self.assertEqual(vds.attrs["interpretation"], "y")
+            self.assertEqual(vds[()].tolist(),
+                             np.concatenate(frames).tolist())
+
+    def test_h5py_open_failure(self):
+        # the plugin streams cannot be written: no dangling soft links
+        with patch.object(NXSFileModule.h5py, "File",
+                          side_effect=OSError("locked")):
+            self.write("lima2", h5map=self.second_location())
+        self.assertTrue(any("det01" in m[1] and "not written" in m[1]
+                            and "locked" in m[1] for m in self.errors()))
+        self.assertTrue(any("/entry/data/det01 removed" in m[1]
+                            for m in self.streams.messages))
+        with h5py.File(self.fname, "r") as fl:
+            self.assertIsNone(fl.get("/entry/data/det01", getlink=True))
+
+    def test_h5cpp_close_failure_links(self):
+        # the dangling soft links are named in the error
+        def close(nxfl):
+            nxfl._NXSFile__mfile = FakeFailingClose(nxfl._NXSFile__mfile)
+            with self.assertRaises(RuntimeError):
+                nxfl.close()
+        self.write("lima2", h5map=self.second_location(), close=close)
+        self.assertTrue(any("/entry/data/det01" in m[1]
+                            and "no data" in m[1] for m in self.errors()))
+
+    def test_existing_copy_kept_on_vds_failure(self):
+        # an existing dataset at a further location, e.g. of the XML
+        # configuration, is kept when the virtual dataset fails
+        def fill(nxfl):
+            self.create("/entry:NXentry/data:NXdata/det01")(nxfl)
+            root = nxfl._NXSFile__mfile.root()
+            root.get_group("entry").get_group("data").get_dataset(
+                "det01").attributes.create(
+                    "origin", h5cpp.datatype.kVariableString).write("xml")
+        with patch.object(h5py.File, "create_virtual_dataset",
+                          side_effect=RuntimeError("no vds")):
+            self.write("lima2", h5map=self.second_location(), before=fill)
+        self.assertTrue(any("no vds" in m[1] for m in self.errors()))
+        with h5py.File(self.fname, "r") as fl:
+            dset = fl["/entry/data/det01"]
+            self.assertIsInstance(fl.get("/entry/data/det01",
+                                         getlink=True), h5py.HardLink)
+            self.assertFalse(dset.is_virtual)
+            self.assertEqual(dset.attrs["origin"], "xml")
+            self.assertEqual([n for n in fl["/entry/data"] if "nxs" in n],
+                             [])
+
+    def test_existing_copy_replaced(self):
+        # an existing dataset at a further location: a virtual dataset,
+        # no temporary items left
+        frames = self.write(
+            "lima2", h5map=self.second_location(),
+            before=self.create("/entry:NXentry/data:NXdata/det01"))
+        self.assertEqual(self.errors(), [])
+        with h5py.File(self.fname, "r") as fl:
+            vds = fl["/entry/data/det01"]
+            self.assertTrue(vds.is_virtual)
+            self.assertEqual(vds[()].tolist(),
+                             np.concatenate(frames).tolist())
+            self.assertEqual([n for n in fl["/entry/data"] if "nxs" in n],
+                             [])
+
+    def test_channel_of_other_stream(self):
+        # a channel not read by write_scan_points gets no plugin writer
+        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2)]
+        info = {"filename": self.fname, "datadesc": {
+            "c1": {"label": "det01", "name": "det01", "stream": "xyz",
+                   "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
+                   "det01"},
+            "c2": {"label": "mot01", "name": "mot01",
+                   "nexus_path": "/entry:NXentry/data:NXdata/mot01"}}}
+        streams = {
+            "det01": FakeStream(frames, dtype="uint16", shape=(2, 2),
+                                plugin="lima2"),
+            "mot01": FakeStream([np.array([0.0, 0.5])])}
+        nxfl = create_nexus_file(FakeScan(info, streams), self.streams)
+        nxfl.prepareChannels()
+        with self.assertRaises(EndOfStream):
+            for _ in range(5):
+                nxfl._NXSFile__last_write_time = 0
+                nxfl.write_scan_points()
+        nxfl.write_final_snapshot()
+        nxfl.close()
+        self.assertEqual(FakePluginWriter.created, [])
+        with h5py.File(self.fname, "r") as fl:
+            # natively as before: an empty dataset
+            self.assertEqual(fl["/entry/instrument/det01"].shape,
+                             (0, 2, 2))
+
+    def test_dangling_parent_link(self):
+        # a parent group of the path is a dangling soft link
+        def link(nxfl):
+            root = nxfl._NXSFile__mfile.root()
+            if root.has_group("entry"):
+                entry = root.get_group("entry")
+            else:
+                entry = h5cpp.node.Group(root, "entry")
+            h5cpp.node.link(target=h5cpp.Path("/entry/dets"),
+                            link_base=entry,
+                            link_path=h5cpp.Path("detectors"))
+        channels = {"c1": {
+            "label": "det01", "name": "det01",
+            "nexus_path": "/entry:NXentry/detectors:NXcollection/det01"}}
+        frames = self.write_datadesc(channels, before=link)
+        self.assertEqual(len(FakePluginWriter.created), 1)
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/dets"].attrs["NX_class"],
+                             "NXcollection")
+            self.assertEqual(fl["/entry/detectors/det01"][()].tolist(),
+                             frames)
+
+    def test_final_h5map_without_attributes(self):
+        # the final h5map without the attributes of the stream: the
+        # attributes of the scan start are kept
+        def final(scan):
+            h5map = copy.deepcopy(scan.info["h5maps"][self.fname])
+            scan.info["h5maps"][self.fname] = h5map
+            inst = h5map["children"]["entry"]["children"]["instrument"]
+            del inst["children"]["det01"]["attributes"]
+            data = h5map["children"]["entry"]["children"]["data"]
+            data["children"]["det01"] = {
+                "type": "soft_link", "target": "/entry/instrument/det01"}
+        self.write("lima2", final=final,
+                   h5map=self.second_location({"interpretation": "x"}))
+        self.assertEqual(self.errors(), [])
+        with h5py.File(self.fname, "r") as fl:
+            det = fl["/entry/instrument/det01"]
+            self.assertEqual(det.attrs["units"], "counts")
+            self.assertEqual(fl["/entry/data/det01"].attrs[
+                "interpretation"], "x")
+
 
 if __name__ == '__main__':
     unittest.main()

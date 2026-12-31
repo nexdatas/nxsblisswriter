@@ -56,7 +56,7 @@ except ImportError:
     load_plugin = None
 
 from .H5Map import H5MapWriter, select_h5map, decode, h5_value, \
-    find_item, attributes
+    find_item, attributes, item_type
 # from blissdata.exceptions import NoScanAvailable
 
 
@@ -752,12 +752,15 @@ class NXSFile:
         except Exception as e:
             self._streams.error(
                 "NXSFile::update_h5map() - %s" % str(e))
-        # the attributes of the plugin streams of the final h5map
+        # the attributes of the plugin streams of the final h5map, merged
+        # with the start ones and only of a dataset or stream item
         for pw in list(self.__pwriters.values()) + self.__pcopies:
             if pw.get("fromh5map"):
                 item = find_item(h5map, pw["h5path"])
-                if item is not None:
-                    pw["h5map"] = attributes(item)
+                if item is not None and item_type(item) not in (
+                        "group", "soft_link", "external_link"):
+                    pw["h5map"] = dict(pw["h5map"] or {})
+                    pw["h5map"].update(attributes(item))
 
     def skip_snapshot_item(self, item):
         """ checks if a snapshot item is provided by the h5map
@@ -852,8 +855,11 @@ class NXSFile:
                     except Exception:
                         self.add_ref_stream(key, stream, lnxpath)
                     continue
-                # plugin writer or native writing, decided once per stream
-                wcls = None if key in self.__native_keys \
+                # plugin writer or native writing, decided once per stream;
+                # a channel not read by write_scan_points, i.e. of another
+                # stream, gets no plugin writer
+                skipped = "stream" in ch and ch["stream"] not in ["stream"]
+                wcls = None if key in self.__native_keys or skipped \
                     else self.plugin_writer(stream)
                 if wcls is not None and key in self.__pwriters:
                     # one writer per stream, the other paths are soft links
@@ -1161,44 +1167,101 @@ class NXSFile:
         if not self.__pwriters:
             return
         try:
-            fl = h5py.File(str(self.__fpath.absolute()), "a")
-        except Exception as e:
-            self._streams.error(
-                "NXSFile::write_plugin_streams() - %s" % str(e))
+            try:
+                fl = h5py.File(str(self.__fpath.absolute()), "a")
+            except Exception as e:
+                self._streams.error(
+                    "NXSFile::write_plugin_streams() - the plugin streams "
+                    "%s are not written: %s"
+                    % (", ".join(sorted(self.__pwriters)), str(e)))
+                self.remove_plugin_links()
+                return
+            nodes = {}
+            with fl:
+                for key, pw in self.__pwriters.items():
+                    try:
+                        self.create_h5py_groups(fl, pw["nxpath"])
+                    except Exception as e:
+                        self._streams.error(
+                            "NXSFile::write_plugin_streams() - %s %s: %s"
+                            % (key, pw["h5path"], str(e)))
+                        continue
+                    try:
+                        pw["writer"].flush(fl)
+                    except Exception as e:
+                        self._streams.error(
+                            "NXSFile::write_plugin_streams() - flush %s %s: "
+                            "%s" % (key, pw["h5path"], str(e)))
+                    try:
+                        node = pw["writer"].close(fl)
+                    except Exception as e:
+                        self._streams.error(
+                            "NXSFile::write_plugin_streams() - close %s %s: "
+                            "%s" % (key, pw["h5path"], str(e)))
+                        continue
+                    nodes[key] = node
+                    if node is not None:
+                        self.add_h5py_attributes(node, pw["desc"])
+                        self.add_h5py_h5map_attributes(node, pw["h5map"])
+                for copy in self.__pcopies:
+                    # one broken location does not stop the other ones
+                    try:
+                        self.write_plugin_copy(
+                            fl, copy, nodes.get(copy["key"]))
+                    except Exception as e:
+                        self._streams.error(
+                            "NXSFile::write_plugin_streams() - %s %s: %s"
+                            % (copy["key"], copy["h5path"], str(e)))
+        finally:
             self.__pwriters = {}
             self.__pcopies = []
+
+    def dangling_plugin_links(self):
+        """ provides the soft links of the further locations of the plugin
+        streams, which are dangling until the plugin writers write
+
+        :returns: hdf5 paths of the soft links
+        :rtype: :obj:`list` <:obj:`str`>
+        """
+        return [copy["h5path"] for copy in self.__pcopies
+                if not copy["exists"]]
+
+    def remove_plugin_links(self):
+        """ removes the dangling soft links of the further locations of the
+        plugin streams with h5cpp, when the plugin writers cannot write,
+        i.e. the file is closed but cannot be opened with h5py
+        """
+        paths = self.dangling_plugin_links()
+        if not paths:
             return
-        nodes = {}
-        with fl:
-            for key, pw in self.__pwriters.items():
-                try:
-                    self.create_h5py_groups(fl, pw["nxpath"])
-                except Exception as e:
-                    self._streams.error(
-                        "NXSFile::write_plugin_streams() - %s %s: %s"
-                        % (key, pw["h5path"], str(e)))
-                    continue
-                try:
-                    pw["writer"].flush(fl)
-                except Exception as e:
-                    self._streams.error(
-                        "NXSFile::write_plugin_streams() - flush %s %s: %s"
-                        % (key, pw["h5path"], str(e)))
-                try:
-                    node = pw["writer"].close(fl)
-                except Exception as e:
-                    self._streams.error(
-                        "NXSFile::write_plugin_streams() - close %s %s: %s"
-                        % (key, pw["h5path"], str(e)))
-                    continue
-                nodes[key] = node
-                if node is not None:
-                    self.add_h5py_attributes(node, pw["desc"])
-                    self.add_h5py_h5map_attributes(node, pw["h5map"])
-            for copy in self.__pcopies:
-                self.write_plugin_copy(fl, copy, nodes.get(copy["key"]))
-        self.__pwriters = {}
-        self.__pcopies = []
+        left = list(paths)
+        try:
+            fl = h5cpp.file.open(
+                str(self.__fpath.absolute()),
+                h5cpp.file.AccessFlags.READWRITE)
+            try:
+                root = fl.root()
+                for path in paths:
+                    try:
+                        h5cpp.node.remove(base=root, path=h5cpp.Path(path))
+                        left.remove(path)
+                    except Exception:
+                        pass
+                root.close()
+            finally:
+                fl.close()
+        except Exception as e:
+            self._streams.error(
+                "NXSFile::remove_plugin_links() - %s" % str(e))
+        if left:
+            self._streams.error(
+                "NXSFile::remove_plugin_links() - the soft links %s point "
+                "to no data" % ", ".join(left))
+        if len(left) < len(paths):
+            self._streams.warn(
+                "NXSFile::remove_plugin_links() - %s removed: their plugin "
+                "streams have no data"
+                % ", ".join(p for p in paths if p not in left))
 
     def write_plugin_copy(self, fl, copy, node):
         """ writes a further location of a plugin stream: a virtual
@@ -1247,19 +1310,41 @@ class NXSFile:
             self._streams.error(
                 "NXSFile::write_plugin_copy() - %s: %s" % (path, str(e)))
             return
-        if fl.get(path, getlink=True) is not None:
-            del fl[path]
+        # the virtual dataset under a temporary name first, then moved
+        # over the old link, so the old link or dataset is kept on failure
+        parent, _, name = path.rpartition("/")
+        tmp = "%s/.%s.nxsvds" % (parent, name)
+        old = "%s/.%s.nxsold" % (parent, name)
         try:
-            vds = fl.create_virtual_dataset(path, layout)
+            vds = fl.create_virtual_dataset(tmp, layout)
         except Exception as e:
             self._streams.error(
                 "NXSFile::write_plugin_copy() - %s: %s" % (path, str(e)))
-            # the soft link back
-            if fl.get(path, getlink=True) is None:
-                fl[path] = h5py.SoftLink(copy["source"])
             return
         self.add_h5py_attributes(vds, copy["desc"])
         self.add_h5py_h5map_attributes(vds, copy["h5map"])
+        try:
+            if fl.get(path, getlink=True) is None:
+                old = None
+            else:
+                fl.move(path, old)
+        except Exception as e:
+            del fl[tmp]
+            self._streams.error(
+                "NXSFile::write_plugin_copy() - %s: %s" % (path, str(e)))
+            return
+        try:
+            fl.move(tmp, path)
+        except Exception as e:
+            # the old link or dataset back
+            if old is not None:
+                fl.move(old, path)
+            del fl[tmp]
+            self._streams.error(
+                "NXSFile::write_plugin_copy() - %s: %s" % (path, str(e)))
+            return
+        if old is not None:
+            del fl[old]
 
     @classmethod
     def h5py_value(cls, value):
@@ -1312,12 +1397,25 @@ class NXSFile:
         grp = fl
         for node in [nd for nd in lnxpath if nd][:-1]:
             name, _, nxclass = node.partition(":")
-            if name not in grp:
+            # 'in' of h5py is False for dangling soft links
+            link = grp.get(name, getlink=True)
+            if link is None:
                 grp = grp.create_group(name)
                 if nxclass:
                     grp.attrs["NX_class"] = nxclass
-            else:
-                grp = grp[name]
+                continue
+            target = grp.get(name)
+            if target is None and isinstance(link, h5py.SoftLink):
+                # a dangling soft link: its target group is created
+                path = link.path if link.path.startswith("/") else \
+                    "%s/%s" % (grp.name.rstrip("/"), link.path)
+                target = fl.require_group(path)
+                if nxclass and "NX_class" not in target.attrs:
+                    target.attrs["NX_class"] = nxclass
+            if not isinstance(target, h5py.Group):
+                raise ValueError(
+                    "%s/%s is not a group" % (grp.name.rstrip("/"), name))
+            grp = target
 
     def add_h5py_attributes(self, node, item):
         """ adds attributes of a channel description with h5py, each on
@@ -2543,6 +2641,11 @@ class NXSFile:
                     "NXSFile::close() - the file is not closed properly, "
                     "the plugin streams %s are not written"
                     % ", ".join(sorted(self.__pwriters)))
+            links = self.dangling_plugin_links()
+            if links:
+                self._streams.error(
+                    "NXSFile::close() - the soft links %s point to no data"
+                    % ", ".join(links))
             self.__pwriters = {}
             self.__pcopies = []
             raise
