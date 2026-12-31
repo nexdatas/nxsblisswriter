@@ -81,11 +81,12 @@ class NXSWriterService:
         :param serialno_from_scan_number: use the scan number as serialno
                                           when the snapshot has no serialno
         :type serialno_from_scan_number: :obj:`bool`
-        :param plugin_writers: streams of plugins without the native
+        :param plugin_writers: plugins of streams without the native
                                writing, e.g. lima2, written by the
                                writers of their blissdata plugins
-                               (blissdata >= 2.5)
-        :type plugin_writers: :obj:`bool`
+                               (blissdata >= 2.5), True for the default
+                               plugins, ``*`` for all plugins
+        :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
         """
         #: (:class:`StreamSet` or :class:`tango.LatestDeviceImpl`) stream set
         self._streams = StreamSet(weakref.ref(server) if server else None)
@@ -313,11 +314,12 @@ class ScanWriter(threading.Thread):
         :param serialno_from_scan_number: use the scan number as serialno
                                           when the snapshot has no serialno
         :type serialno_from_scan_number: :obj:`bool`
-        :param plugin_writers: streams of plugins without the native
+        :param plugin_writers: plugins of streams without the native
                                writing, e.g. lima2, written by the
                                writers of their blissdata plugins
-                               (blissdata >= 2.5)
-        :type plugin_writers: :obj:`bool`
+                               (blissdata >= 2.5), True for the default
+                               plugins, ``*`` for all plugins
+        :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
         """
         threading.Thread.__init__(self)
         #: (:class:`Scan`) blissdata scan

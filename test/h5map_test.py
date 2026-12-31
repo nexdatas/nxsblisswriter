@@ -26,7 +26,7 @@ import shutil
 import tempfile
 import unittest
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 from pninexus import h5cpp, nexus
@@ -41,7 +41,7 @@ from nxsblisswriter.H5Map import (
 import nxsblisswriter.NXSFile as NXSFileModule
 from nxsblisswriter.NXSFile import (
     create_nexus_file,
-    plugin_writer_class,
+    plugin_writer_class, plugin_writer_plugins,
     NXSFile,
     RawEvents,
     reference_source,
@@ -975,6 +975,44 @@ class FakeStringWriter(FakePluginWriter):
             dtype=h5py.string_dtype())
 
 
+class FakeBadAppendWriter(FakePluginWriter):
+    """ a writer whose append fails from the second view """
+
+    def append(self, view):
+        if self.data:
+            raise RuntimeError("bad view")
+        FakePluginWriter.append(self, view)
+
+
+class FakeBrokenStream(FakeStream):
+    """ a stream of a broken blissdata plugin: its cursor cannot be read
+    """
+
+    kind = "broken_plugin"
+
+    def cursor(self):
+        cursor = MagicMock()
+        cursor.read.side_effect = RuntimeError("broken plugin")
+        return cursor
+
+
+class FakeFailingRoot(object):
+    """ an h5cpp file whose root cannot be closed """
+
+    def __init__(self, mfile):
+        self.mfile = mfile
+        self.closed = False
+
+    def root(self):
+        root = MagicMock()
+        root.close.side_effect = RuntimeError("root close failed")
+        return root
+
+    def close(self):
+        self.closed = True
+        self.mfile.close()
+
+
 class FakePluginModule(object):
     """ plugin module replacement """
 
@@ -1000,6 +1038,7 @@ class PluginWriterTest(unittest.TestCase):
             "linked": FakePluginModule(FakeLinkWriter),
             "noflush": FakePluginModule(FakeFailingFlushWriter),
             "strings": FakePluginModule(FakeStringWriter),
+            "badappend": FakePluginModule(FakeBadAppendWriter),
             "scan_sequence": FakePluginModule(None),
         }
         patcher = patch.object(
@@ -1007,6 +1046,14 @@ class PluginWriterTest(unittest.TestCase):
             side_effect=lambda name: self.plugins.get(name))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # the fake plugins written by their writers, no retry delays
+        for name, value in (
+                ("PLUGIN_WRITERS", ["lima2", "linked", "noflush", "strings",
+                                    "scan_sequence", "badappend"]),
+                ("PLUGIN_OPEN_DELAY", 0)):
+            patcher = patch.object(NXSFileModule, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def det_h5map(self):
         h5map = self.h5map()
@@ -1626,6 +1673,187 @@ class PluginWriterTest(unittest.TestCase):
             self.assertEqual(det.attrs["units"], "counts")
             self.assertEqual(fl["/entry/data/det01"].attrs[
                 "interpretation"], "x")
+
+    def test_plugin_writer_plugins(self):
+        with patch.object(NXSFileModule, "PLUGIN_WRITERS", ["lima2"]):
+            self.assertEqual(plugin_writer_plugins(True), ["lima2"])
+        self.assertEqual(plugin_writer_plugins(False), [])
+        self.assertEqual(plugin_writer_plugins([]), [])
+        self.assertEqual(plugin_writer_plugins(None), [])
+        self.assertEqual(plugin_writer_plugins("x"), ["x"])
+        self.assertEqual(plugin_writer_plugins(["x", "", "*"]), ["x", "*"])
+
+    def test_plugin_writers_list(self):
+        # a plugin which is not in the list: written natively
+        frames = self.write("lima2", plugin_writers=["other"])
+        self.assertEqual(FakePluginWriter.created, [])
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+                             np.concatenate(frames).tolist())
+        # all plugins
+        os.remove(self.fname)
+        self.write("lima2", plugin_writers=["*"])
+        self.assertEqual(len(FakePluginWriter.created), 1)
+        # the default list without the fake plugins
+        os.remove(self.fname)
+        FakePluginWriter.created = []
+        with patch.object(NXSFileModule, "PLUGIN_WRITERS", ["lima2"]):
+            self.write("strings")
+        self.assertEqual(FakePluginWriter.created, [])
+
+    def test_h5py_open_retry(self):
+        # the file shortly opened by another program: written after retries
+        original = h5py.File
+        attempts = []
+
+        def locked(*args, **kwargs):
+            attempts.append(args)
+            if len(attempts) < 3:
+                raise OSError("locked")
+            return original(*args, **kwargs)
+        with patch.object(NXSFileModule.h5py, "File", side_effect=locked):
+            frames = self.write("lima2")
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(self.errors(), [])
+        self.assertTrue(any("attempt 2 of" in m[1]
+                            for m in self.streams.messages))
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+                             np.concatenate(frames).tolist())
+
+    def test_existing_copy_attributes(self):
+        # the attributes of an existing dataset kept on its virtual dataset
+        def fill(nxfl):
+            self.create("/entry:NXentry/data:NXdata/det01")(nxfl)
+            root = nxfl._NXSFile__mfile.root()
+            dset = root.get_group("entry").get_group("data").get_dataset(
+                "det01")
+            for name, value in (("origin", "xml"), ("units", "xml")):
+                dset.attributes.create(
+                    name, h5cpp.datatype.kVariableString).write(value)
+        self.write("lima2", before=fill,
+                   h5map=self.second_location({"units": "counts"}))
+        self.assertEqual(self.errors(), [])
+        with h5py.File(self.fname, "r") as fl:
+            vds = fl["/entry/data/det01"]
+            self.assertTrue(vds.is_virtual)
+            self.assertEqual(vds.attrs["origin"], "xml")
+            # the h5map attributes overwrite the old ones
+            self.assertEqual(vds.attrs["units"], "counts")
+
+    def test_append_failure(self):
+        # no more views after the first failure, the dataset is reported
+        frames = self.write("badappend")
+        errors = [m for m in self.errors() if "bad view" in m[1]]
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(any(m[0] == "warn" and "incomplete" in m[1]
+                            for m in self.streams.messages))
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+                             frames[0].tolist())
+
+    def datadesc_scan(self, channels, streams):
+        nxfl = create_nexus_file(
+            FakeScan({"filename": self.fname, "datadesc": channels},
+                     streams), self.streams)
+        nxfl.prepareChannels()
+        with self.assertRaises(EndOfStream):
+            for _ in range(5):
+                nxfl._NXSFile__last_write_time = 0
+                nxfl.write_scan_points()
+        nxfl.write_final_snapshot()
+        nxfl.close()
+
+    def test_skipped_channel_first(self):
+        # a channel of another stream does not decide the writing
+        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2)]
+        for order in ((0, 1), (1, 0)):
+            with self.subTest(order=order):
+                if os.path.exists(self.fname):
+                    os.remove(self.fname)
+                FakePluginWriter.created = []
+                chs = [
+                    {"label": "det01", "name": "det01x", "stream": "xyz",
+                     "nexus_path": "/entry:NXentry/other:NXcollection/"
+                     "det01"},
+                    {"label": "det01", "name": "det01",
+                     "nexus_path": "/entry:NXentry/instrument:"
+                     "NXinstrument/det01"}]
+                self.datadesc_scan(
+                    {"c%s" % i: chs[i] for i in order},
+                    {"det01": FakeStream(frames, dtype="uint16",
+                                         shape=(2, 2), plugin="lima2")})
+                self.assertEqual(len(FakePluginWriter.created), 1)
+                with h5py.File(self.fname, "r") as fl:
+                    self.assertEqual(
+                        fl["/entry/instrument/det01"][()].tolist(),
+                        frames[0].tolist())
+                    self.assertEqual(fl["/entry/other/det01"].shape,
+                                     (0, 2, 2))
+
+    def test_broken_plugin_stream(self):
+        # no writer of a broken plugin stream, the other channels written
+        self.datadesc_scan(
+            {"c1": {"label": "det01", "name": "det01",
+                    "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
+                    "det01"},
+             "c2": {"label": "mot01", "name": "mot01",
+                    "nexus_path": "/entry:NXentry/data:NXdata/mot01"}},
+            {"det01": FakeBrokenStream([], dtype="uint16", shape=(2, 2),
+                                       plugin="lima2"),
+             "mot01": FakeStream([np.array([0.0, 0.5]), np.array([1.0])])})
+        self.assertEqual(FakePluginWriter.created, [])
+        self.assertTrue(any("broken_plugin" in m[1]
+                            for m in self.streams.messages))
+        broken = [m for m in self.errors() if "broken plugin" in m[1]]
+        self.assertEqual(len(broken), 1)
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/data/mot01"][()].tolist(),
+                             [0.0, 0.5, 1.0])
+
+    def test_existing_soft_link_to_target(self):
+        # a soft link of the configuration to the plugin dataset
+        def link(nxfl):
+            root = nxfl._NXSFile__mfile.root()
+            data = root.get_group("entry").get_group("data")
+            h5cpp.node.link(target=h5cpp.Path("/entry/instrument/det01"),
+                            link_base=data, link_path=h5cpp.Path("det01"))
+        frames = self.write("lima2", h5map=self.second_location(),
+                            before=link)
+        self.assertEqual(self.errors(), [])
+        self.assertFalse(any("not a location" in m[1]
+                             for m in self.streams.messages))
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/data/det01"][()].tolist(),
+                             np.concatenate(frames).tolist())
+
+    def test_final_h5map_replaces_attributes(self):
+        # attributes given in the final h5map replace the start ones
+        def final(scan):
+            h5map = copy.deepcopy(scan.info["h5maps"][self.fname])
+            scan.info["h5maps"][self.fname] = h5map
+            inst = h5map["children"]["entry"]["children"]["instrument"]
+            inst["children"]["det01"]["attributes"] = {"unit": "counts"}
+        self.write("lima2", final=final)
+        self.assertEqual(self.errors(), [])
+        with h5py.File(self.fname, "r") as fl:
+            det = fl["/entry/instrument/det01"]
+            self.assertEqual(det.attrs["unit"], "counts")
+            self.assertNotIn("units", det.attrs)
+            self.assertNotIn("interpretation", det.attrs)
+
+    def test_root_close_failure(self):
+        # the file is closed also when its root cannot be
+        mfiles = []
+
+        def close(nxfl):
+            mfile = FakeFailingRoot(nxfl._NXSFile__mfile)
+            mfiles.append(mfile)
+            nxfl._NXSFile__mfile = mfile
+            with self.assertRaises(RuntimeError):
+                nxfl.close()
+        self.write("lima2", close=close)
+        self.assertTrue(mfiles[0].closed)
 
 
 if __name__ == '__main__':
