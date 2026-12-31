@@ -400,6 +400,12 @@ class ScanWriter(threading.Thread):
                     break
                 except Exception:
                     break
+            # channels which cannot be read any more
+            read_errors = getattr(nxsfl, "read_errors", None)
+            if isinstance(read_errors, list) and read_errors:
+                self.error = True
+                with self.error_lock:
+                    self.errors.extend(read_errors)
             counter = 0
             while self._scan.state < ScanState.CLOSED and self.running:
                 counter += 1
