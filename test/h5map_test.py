@@ -20,6 +20,7 @@
 # unittests for writing files from blissdata h5maps
 #
 import base64
+import copy
 import os
 import shutil
 import tempfile
@@ -27,7 +28,6 @@ import unittest
 
 from unittest.mock import patch
 
-import h5py
 import numpy as np
 from pninexus import h5cpp, nexus
 
@@ -47,6 +47,11 @@ from nxsblisswriter.NXSFile import (
     reference_source,
     reference_vmap,
 )
+
+try:
+    import h5py
+except ImportError:
+    h5py = None
 
 try:
     from blissdata.exceptions import EndOfStream
@@ -968,6 +973,7 @@ class FakePluginModule(object):
         self.writer_cls = writer_cls
 
 
+@unittest.skipIf(h5py is None, "h5py not available")
 class PluginWriterTest(unittest.TestCase):
     """ streams of plugins written by the writers of their blissdata
     plugins (blissdata >= 2.5) """
@@ -1002,7 +1008,7 @@ class PluginWriterTest(unittest.TestCase):
         return h5map
 
     def write(self, plugin, h5map=None, before=None, close=None,
-              **kwargs):
+              final=None, **kwargs):
         frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2),
                   np.arange(8, 12, dtype="uint16").reshape(1, 2, 2)]
         streams = {
@@ -1022,6 +1028,8 @@ class PluginWriterTest(unittest.TestCase):
             for _ in range(5):
                 nxfl._NXSFile__last_write_time = 0
                 nxfl.write_scan_points()
+        if final:
+            final(scan)
         nxfl.write_final_snapshot()
         if close:
             close(nxfl)
@@ -1190,6 +1198,133 @@ class PluginWriterTest(unittest.TestCase):
         with h5py.File(self.fname, "r") as fl:
             self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
                              np.concatenate(frames).tolist())
+
+    def write_datadesc(self, channels, before=None, filename=None):
+        """ writes a scan with channel descriptions, without h5map """
+        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2),
+                  np.arange(8, 12, dtype="uint16").reshape(1, 2, 2)]
+        info = {"filename": filename or self.fname, "datadesc": channels}
+        streams = {"det01": FakeStream(frames, dtype="uint16",
+                                       shape=(2, 2), plugin="lima2")}
+        nxfl = create_nexus_file(FakeScan(info, streams), self.streams)
+        if before:
+            before(nxfl)
+        nxfl.prepareChannels()
+        with self.assertRaises(EndOfStream):
+            for _ in range(5):
+                nxfl._NXSFile__last_write_time = 0
+                nxfl.write_scan_points()
+        nxfl.write_final_snapshot()
+        nxfl.close()
+        self.assertEqual(
+            [m for m in self.errors()
+             if "create_file_structure" not in m[1]], [])
+        return np.concatenate(frames).tolist()
+
+    @classmethod
+    def channels(cls, attrs=None):
+        return {
+            "c1": {"label": "det01", "name": "det01",
+                   "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
+                   "det01", "units": "counts"},
+            "c2": dict({"label": "det01", "name": "det01b",
+                        "nexus_path": "/entry:NXentry/data:NXdata/det01"},
+                       **(attrs or {}))}
+
+    @classmethod
+    def create(cls, path):
+        """ a dataset of a path, e.g. created by the XML configuration """
+        def create(nxfl):
+            root = nxfl._NXSFile__mfile.root()
+            nxfl.create_groupfield(
+                root, path.split("/"), "uint16", value=None,
+                shape=[0, 2, 2], chunk=[1, 2, 2])
+        return create
+
+    def test_same_label_soft_link(self):
+        frames = self.write_datadesc(self.channels())
+        self.assertEqual(len(FakePluginWriter.created), 1)
+        with h5py.File(self.fname, "r") as fl:
+            # groups of the nexus path without the class suffixes
+            self.assertNotIn("entry:NXentry", fl)
+            self.assertEqual(fl["/entry/data"].attrs["NX_class"], "NXdata")
+            link = fl.get("/entry/data/det01", getlink=True)
+            self.assertIsInstance(link, h5py.SoftLink)
+            self.assertEqual(link.path, "/entry/instrument/det01")
+            self.assertEqual(fl["/entry/data/det01"][()].tolist(), frames)
+
+    def test_same_label_existing_first(self):
+        # the first location exists: the stream is written natively
+        frames = self.write_datadesc(
+            self.channels(),
+            before=self.create("/entry:NXentry/instrument:NXinstrument/"
+                               "det01"))
+        self.assertEqual(FakePluginWriter.created, [])
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+                             frames)
+            self.assertEqual(fl["/entry/data/det01"][()].tolist(), frames)
+
+    def test_same_label_existing_second(self):
+        # the second location exists: a virtual dataset instead of it
+        frames = self.write_datadesc(
+            self.channels(),
+            before=self.create("/entry:NXentry/data:NXdata/det01"))
+        self.assertEqual(len(FakePluginWriter.created), 1)
+        with h5py.File(self.fname, "r") as fl:
+            vds = fl["/entry/data/det01"]
+            self.assertTrue(vds.is_virtual)
+            self.assertEqual(vds[()].tolist(), frames)
+
+    def test_relative_file_name(self):
+        cwd = os.getcwd()
+        os.chdir(self.tdir)
+        self.addCleanup(os.chdir, cwd)
+        self.write_datadesc(self.channels(), filename="scan.nxs")
+        writer, = FakePluginWriter.created
+        self.assertTrue(os.path.isabs(writer.file_path))
+        self.assertEqual(os.path.realpath(writer.file_path),
+                         os.path.realpath(self.fname))
+        with h5py.File(self.fname, "r") as fl:
+            self.assertIn("/entry/instrument/det01", fl)
+
+    def test_final_h5map(self):
+        # h5map changes at the end of the scan: no warning for the plugin
+        # dataset, the final attributes on it
+        def final(scan):
+            # a new version of the h5map, as in the scan info of BLISS
+            h5map = copy.deepcopy(scan.info["h5maps"][self.fname])
+            scan.info["h5maps"][self.fname] = h5map
+            inst = h5map["children"]["entry"]["children"]["instrument"]
+            inst["children"]["det01"]["attributes"] = {
+                "interpretation": "spectrum", "units": "counts"}
+            inst["children"]["end_reason"] = "SUCCESS"
+        self.write("lima2", final=final)
+        self.assertEqual(self.errors(), [])
+        self.assertFalse(any("added after the scan start" in m[1]
+                             for m in self.streams.messages))
+        with h5py.File(self.fname, "r") as fl:
+            det = fl["/entry/instrument/det01"]
+            self.assertEqual(det.attrs["interpretation"], "spectrum")
+            self.assertEqual(fl["/entry/instrument/end_reason"][()],
+                             b"SUCCESS")
+
+    def test_h5py_value(self):
+        # bytes decoded, also in object arrays, not their repr
+        self.assertEqual(NXSFile.h5py_value(np.array([b"y", "x"],
+                                                     dtype=object)).tolist(),
+                         ["y", "x"])
+        self.assertEqual(NXSFile.h5py_value(b"abc"), "abc")
+        # a single bytes value of an object array
+        self.assertEqual(
+            NXSFile.h5py_value(np.array(b"y", dtype=object)), "y")
+        self.assertEqual(NXSFile.h5py_value(np.array([b"a", b"b"])).tolist(),
+                         ["a", "b"])
+        self.assertEqual(
+            NXSFile.h5py_value(np.array([["a", "b"], ["c", "d"]])).shape,
+            (2, 2))
+        self.assertEqual(NXSFile.h5py_value([1, 2]).tolist(), [1, 2])
+        self.assertEqual(NXSFile.h5py_value(2.5), 2.5)
 
     def test_same_label_twice(self):
         # channel descriptions without h5map: one writer, a further path

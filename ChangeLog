@@ -2,6 +2,7 @@
 	* blissdata 2.5: streams of plugins which nxsblisswriter does not write itself, e.g. lima2, written by the writers of their blissdata plugins (writer_cls) after the scan, with h5py and the attributes of the h5map or of the channel description; the plugin_writers option of create_nexus_file and NXSFile (default: True); without blissdata 2.5, h5py or writer_cls as before
 	* plugin writers: existing datasets, e.g. of the XML configuration, written natively; one writer per stream with soft links or virtual datasets with their own attributes at further locations; attributes with lists of strings; flush and close of each writer on their own; the plugin streams written also when the h5cpp file cannot be closed
 	* the PluginWriters property of NXSBlissWriter and the plugin_writers option of NXSWriterService (default: True)
+	* plugin writers: further locations of nexus paths with classes, i.e. groups with NX_class, existing datasets at further locations replaced by virtual datasets, plugin or native writing decided once per stream, the absolute file path, the attributes of the final h5map without warnings for the plugin datasets, bytes of object arrays as strings; PluginWriters in NXSBlissWriter.xmi
 	* tagged as v0.21.0
 
 2026-12-16 Jan Kotanski <jankotan@gmail.com>
