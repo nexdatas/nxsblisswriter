@@ -3,6 +3,7 @@
 	* plugin writers: existing datasets, e.g. of the XML configuration, written natively; one writer per stream with soft links or virtual datasets with their own attributes at further locations; attributes with lists of strings; flush and close of each writer on their own; the plugin streams written also when the h5cpp file cannot be closed
 	* the PluginWriters property of NXSBlissWriter and the plugin_writers option of NXSWriterService (default: True)
 	* plugin writers: further locations of nexus paths with classes, i.e. groups with NX_class, existing datasets at further locations replaced by virtual datasets, plugin or native writing decided once per stream, the absolute file path, the attributes of the final h5map without warnings for the plugin datasets, bytes of object arrays as strings; PluginWriters in NXSBlissWriter.xmi
+	* plugin writers: strings and empty datasets of further locations stay soft links, the soft link back when the virtual dataset cannot be created, any link at the path of a stream means native writing, attributes of further locations from the final h5map, no dangling soft links of writers without data, channel attributes as for native datasets, warnings of broken plugin writers, the plugin streams not written when the h5cpp file cannot be closed
 	* tagged as v0.21.0
 
 2026-12-16 Jan Kotanski <jankotan@gmail.com>

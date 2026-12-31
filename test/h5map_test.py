@@ -966,6 +966,15 @@ class FakeFailingClose(object):
         raise RuntimeError("close failed")
 
 
+class FakeStringWriter(FakePluginWriter):
+    """ a writer of a string dataset """
+
+    def close(self, file):
+        return file.create_dataset(
+            self.data_path, data=np.array(["a", "b", "c"], dtype=object),
+            dtype=h5py.string_dtype())
+
+
 class FakePluginModule(object):
     """ plugin module replacement """
 
@@ -990,6 +999,7 @@ class PluginWriterTest(unittest.TestCase):
             "lima2": FakePluginModule(FakePluginWriter),
             "linked": FakePluginModule(FakeLinkWriter),
             "noflush": FakePluginModule(FakeFailingFlushWriter),
+            "strings": FakePluginModule(FakeStringWriter),
             "scan_sequence": FakePluginModule(None),
         }
         patcher = patch.object(
@@ -1008,9 +1018,10 @@ class PluginWriterTest(unittest.TestCase):
         return h5map
 
     def write(self, plugin, h5map=None, before=None, close=None,
-              final=None, **kwargs):
-        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2),
-                  np.arange(8, 12, dtype="uint16").reshape(1, 2, 2)]
+              final=None, frames=None, **kwargs):
+        if frames is None:
+            frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2),
+                      np.arange(8, 12, dtype="uint16").reshape(1, 2, 2)]
         streams = {
             "mot01": FakeStream([np.array([0.0, 0.5]), np.array([1.0])]),
             "ct01": FakeStream([np.array([[1, 2], [3, 4]]),
@@ -1160,11 +1171,15 @@ class PluginWriterTest(unittest.TestCase):
             nxfl._NXSFile__mfile = FakeFailingClose(nxfl._NXSFile__mfile)
             with self.assertRaises(RuntimeError):
                 nxfl.close()
-        frames = self.write("lima2", close=close)
-        # the plugin stream is written also then
+        self.write("lima2", close=close)
+        # the file may be still open in hdf5: not opened with h5py, the
+        # plugin streams are reported
+        writer, = FakePluginWriter.created
+        self.assertFalse(writer.flushed)
+        self.assertTrue(any("det01" in m[1] and "not written" in m[1]
+                            for m in self.errors()))
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
-                             np.concatenate(frames).tolist())
+            self.assertNotIn("/entry/instrument/det01", fl)
 
     def test_further_locations(self):
         h5map = self.det_h5map()
@@ -1362,6 +1377,94 @@ class PluginWriterTest(unittest.TestCase):
             self.assertEqual(vds.attrs["interpretation"], "image")
             self.assertEqual(vds[()].tolist(),
                              np.concatenate(frames).tolist())
+
+    def second_location(self, attributes=None):
+        h5map = self.det_h5map()
+        entry = h5map["children"]["entry"]["children"]
+        entry["data"]["children"]["det01"] = {
+            "type": "dataset",
+            "value": {"type": "stream", "stream": "det01"},
+            "attributes": attributes or {}}
+        return h5map
+
+    def test_string_copy(self):
+        # strings stay soft links, also with attributes
+        self.write("strings",
+                   h5map=self.second_location({"interpretation": "x"}))
+        self.assertEqual(self.errors(), [])
+        with h5py.File(self.fname, "r") as fl:
+            link = fl.get("/entry/data/det01", getlink=True)
+            self.assertIsInstance(link, h5py.SoftLink)
+            self.assertEqual(
+                fl["/entry/data/det01"].asstr()[()].tolist(),
+                ["a", "b", "c"])
+
+    def test_failing_virtual_dataset(self):
+        # the soft link back when the virtual dataset cannot be created
+        with patch.object(h5py.File, "create_virtual_dataset",
+                          side_effect=RuntimeError("no vds")):
+            frames = self.write(
+                "lima2", h5map=self.second_location({"interpretation": "x"}))
+        self.assertTrue(any("no vds" in m[1] for m in self.errors()))
+        with h5py.File(self.fname, "r") as fl:
+            link = fl.get("/entry/data/det01", getlink=True)
+            self.assertIsInstance(link, h5py.SoftLink)
+            self.assertEqual(fl["/entry/data/det01"][()].tolist(),
+                             np.concatenate(frames).tolist())
+
+    def test_existing_link(self):
+        # a dangling soft link at the path: written by nxsblisswriter
+        def link(nxfl):
+            root = nxfl._NXSFile__mfile.root()
+            inst = root.get_group("entry").get_group("instrument")
+            h5cpp.node.link(target=h5cpp.Path("/entry/missing"),
+                            link_base=inst, link_path=h5cpp.Path("det01"))
+        self.write("lima2", before=link)
+        self.assertEqual(FakePluginWriter.created, [])
+        self.assertTrue(any("exists" in m[1] for m in self.streams.messages))
+
+    def test_final_attributes_of_copy(self):
+        # no attributes at the scan start, units in the final h5map
+        def final(scan):
+            h5map = copy.deepcopy(scan.info["h5maps"][self.fname])
+            scan.info["h5maps"][self.fname] = h5map
+            h5map["children"]["entry"]["children"]["data"]["children"][
+                "det01"]["attributes"] = {"units": "counts"}
+        frames = self.write("lima2", h5map=self.second_location(),
+                            final=final)
+        self.assertEqual(self.errors(), [])
+        with h5py.File(self.fname, "r") as fl:
+            vds = fl["/entry/data/det01"]
+            self.assertTrue(vds.is_virtual)
+            self.assertEqual(vds.attrs["units"], "counts")
+            self.assertEqual(vds[()].tolist(),
+                             np.concatenate(frames).tolist())
+
+    def test_no_data_no_dangling_link(self):
+        # a writer without data: no soft link to nothing
+        self.write("lima2", h5map=self.second_location(), frames=[])
+        with h5py.File(self.fname, "r") as fl:
+            self.assertIsNone(fl.get("/entry/data/det01", getlink=True))
+        self.assertTrue(any("no data" in m[1] for m in self.streams.messages))
+
+    def test_description_attributes_as_native(self):
+        nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
+        with h5py.File(self.fname, "w") as fl:
+            dset = fl.create_dataset("d", data=[1, 2])
+            nxfl.add_h5py_attributes(
+                dset, {"plot_axes": [[]], "offset": None, "info": {"a": 1},
+                       "units": "mm"})
+            self.assertEqual(sorted(dset.attrs), ["units"])
+        self.assertEqual(self.errors(), [])
+
+    def test_broken_plugin_writer(self):
+        def broken(name):
+            raise ImportError("no lima2 writer")
+        with patch.object(NXSFileModule, "load_plugin", side_effect=broken):
+            self.assertIsNone(plugin_writer_class(
+                FakeStream([], plugin="lima2"), self.streams))
+        self.assertTrue(any("no lima2 writer" in m[1]
+                            for m in self.streams.messages))
 
     def test_writer_without_node(self):
         self.write("linked")

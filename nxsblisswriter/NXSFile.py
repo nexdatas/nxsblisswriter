@@ -141,12 +141,14 @@ def stream_plugin(stream):
 NATIVE_PLUGINS = ["default", None]
 
 
-def plugin_writer_class(stream):
+def plugin_writer_class(stream, streams=None):
     """ provides the writer class of the blissdata plugin of a stream,
     i.e. ``writer_cls`` of the plugin module (blissdata >= 2.5)
 
     :param stream: blissdata stream
     :type stream: :class:`blissdata.streams.BaseStream`
+    :param streams: logs, e.g. of a broken plugin
+    :type streams: :class:`StreamSet` or :class:`tango.LatestDeviceImpl`
     :returns: writer class or None
     :rtype: :obj:`type`
     """
@@ -158,7 +160,12 @@ def plugin_writer_class(stream):
     try:
         module = load_plugin(plugin)
         return getattr(module, "writer_cls", None) if module else None
-    except Exception:
+    except Exception as e:
+        if streams is not None:
+            streams.warn(
+                "plugin_writer_class() - the writer of the %s plugin "
+                "cannot be loaded, the stream is written by "
+                "nxsblisswriter: %s" % (plugin, str(e)))
         return None
 
 
@@ -996,21 +1003,41 @@ class NXSFile:
         if plugin in NATIVE_PLUGINS or plugin in self.__vds_plugins or \
            plugin in REF_PLUGINS:
             return None
-        return plugin_writer_class(stream)
+        return plugin_writer_class(stream, self._streams)
 
-    def dataset_exists(self, h5path):
-        """ checks if a dataset exists, e.g. created by the XML
-        configuration or in an appended file; then the stream is written
-        by nxsblisswriter into it
+    def link_exists(self, h5path):
+        """ checks if a link exists at a path, i.e. a dataset, a group, a
+        soft or an external link
 
         :param h5path: hdf5 path
         :type h5path: :obj:`str`
-        :returns: if the dataset exists
+        :returns: if the link exists
         :rtype: :obj:`bool`
         """
+        nodes = [nd for nd in (h5path or "").split("/") if nd]
+        if not nodes:
+            return True
         try:
-            self.__mfile.root().get_dataset(h5path)
+            grp = self.__mfile.root()
+            for name in nodes[:-1]:
+                if not grp.has_group(name):
+                    return False
+                grp = grp.get_group(name)
+            return bool(grp.links.exists(nodes[-1]))
         except Exception:
+            return False
+
+    def dataset_exists(self, h5path):
+        """ checks if the path of a stream is taken, e.g. by the XML
+        configuration or in an appended file, by a dataset, a group or a
+        link; then the stream is written by nxsblisswriter
+
+        :param h5path: hdf5 path
+        :type h5path: :obj:`str`
+        :returns: if the path is taken
+        :rtype: :obj:`bool`
+        """
+        if not self.link_exists(h5path):
             return False
         self._streams.info(
             "NXSFile::dataset_exists() - %s exists, the stream is not "
@@ -1029,7 +1056,7 @@ class NXSFile:
         :type lnxpath: :obj:`list` <:obj:`str`>
         :param desc: channel description with attributes
         :type desc: :obj:`dict` <:obj:`str`, `any`>
-        :param h5map: h5map attributes
+        :param h5map: h5map attributes, None without h5map
         :type h5map: :obj:`dict` <:obj:`str`, `any`>
         """
         nodes = [nd for nd in lnxpath if nd]
@@ -1038,11 +1065,16 @@ class NXSFile:
         if h5path == target:
             return
         exists = False
-        try:
-            self.__mfile.root().get_dataset(h5path)
-            exists = True
-        except Exception:
-            pass
+        if self.link_exists(h5path):
+            try:
+                self.__mfile.root().get_dataset(h5path)
+                exists = True
+            except Exception:
+                # a group or a link which is not a dataset is kept
+                self._streams.warn(
+                    "NXSFile::add_plugin_copy() - %s exists, it is not "
+                    "a location of %s" % (h5path, key))
+                return
         if not exists:
             try:
                 # dangling until the plugin writer writes the dataset
@@ -1057,21 +1089,21 @@ class NXSFile:
                             grp.attributes.create(
                                 "NX_class", h5cpp.datatype.kVariableString
                             ).write(nxclass)
-                name = nodes[-1].split(":")[0]
-                if not grp.links.exists(name):
-                    h5cpp.node.link(target=h5cpp.Path(target),
-                                    link_base=grp,
-                                    link_path=h5cpp.Path(name))
+                h5cpp.node.link(target=h5cpp.Path(target),
+                                link_base=grp,
+                                link_path=h5cpp.Path(
+                                    nodes[-1].split(":")[0]))
             except Exception as e:
                 self._streams.error(
                     "NXSFile::add_plugin_copy() - %s %s: %s"
                     % (key, h5path, str(e)))
                 return
-        if exists or (desc and set(desc.keys()) - NOATTRS) or h5map:
-            self.__pcopies.append({
-                "key": key, "nxpath": lnxpath, "h5path": h5path,
-                "source": target, "desc": desc or {}, "h5map": h5map or {},
-                "fromh5map": h5map is not None})
+        # all locations: virtual datasets with attributes, also of the
+        # final h5map, and dangling soft links of writers without data
+        self.__pcopies.append({
+            "key": key, "nxpath": lnxpath, "h5path": h5path,
+            "source": target, "desc": desc or {}, "h5map": h5map or {},
+            "fromh5map": h5map is not None, "exists": exists})
         if self.__h5map is not None:
             self.__h5map.skip_paths.add(h5path)
 
@@ -1169,8 +1201,10 @@ class NXSFile:
         self.__pcopies = []
 
     def write_plugin_copy(self, fl, copy, node):
-        """ writes a further location of a plugin stream with its own
-        attributes as a virtual dataset of the written dataset
+        """ writes a further location of a plugin stream: a virtual
+        dataset of the written dataset with its own attributes or
+        instead of an existing dataset, otherwise the soft link is kept;
+        strings and empty datasets stay soft links, as for native streams
 
         :param fl: h5py file
         :type fl: :class:`h5py.File`
@@ -1179,22 +1213,50 @@ class NXSFile:
         :param node: dataset written by the plugin writer
         :type node: :class:`h5py.Dataset`
         """
+        path = copy["h5path"]
+        attrs = bool(set(copy["desc"].keys()) - NOATTRS or copy["h5map"])
         if not isinstance(node, h5py.Dataset):
-            self._streams.warn(
-                "NXSFile::write_plugin_copy() - %s: no dataset of %s, "
-                "the soft link has no attributes"
-                % (copy["h5path"], copy["source"]))
+            # no data: no dangling soft link
+            link = fl.get(path, getlink=True)
+            # 'in' of h5py is True also for dangling soft links
+            if isinstance(link, h5py.SoftLink) and \
+                    fl.get(link.path) is None:
+                del fl[path]
+                self._streams.warn(
+                    "NXSFile::write_plugin_copy() - %s removed: %s has "
+                    "no data" % (path, copy["source"]))
+            return
+        if not attrs and not copy["exists"]:
+            return
+        if h5py.check_string_dtype(node.dtype) is not None or \
+                node.dtype.kind in ("O", "S", "U") or not node.shape or \
+                not node.shape[0]:
+            if copy["exists"]:
+                self._streams.warn(
+                    "NXSFile::write_plugin_copy() - %s is kept, no virtual "
+                    "dataset of %s" % (path, copy["source"]))
+            else:
+                self._streams.info(
+                    "NXSFile::write_plugin_copy() - %s stays a link to %s"
+                    % (path, copy["source"]))
             return
         try:
             layout = h5py.VirtualLayout(shape=node.shape, dtype=node.dtype)
             layout[...] = h5py.VirtualSource(node)
-            if copy["h5path"] in fl:
-                del fl[copy["h5path"]]
-            vds = fl.create_virtual_dataset(copy["h5path"], layout)
         except Exception as e:
             self._streams.error(
-                "NXSFile::write_plugin_copy() - %s: %s"
-                % (copy["h5path"], str(e)))
+                "NXSFile::write_plugin_copy() - %s: %s" % (path, str(e)))
+            return
+        if fl.get(path, getlink=True) is not None:
+            del fl[path]
+        try:
+            vds = fl.create_virtual_dataset(path, layout)
+        except Exception as e:
+            self._streams.error(
+                "NXSFile::write_plugin_copy() - %s: %s" % (path, str(e)))
+            # the soft link back
+            if fl.get(path, getlink=True) is None:
+                fl[path] = h5py.SoftLink(copy["source"])
             return
         self.add_h5py_attributes(vds, copy["desc"])
         self.add_h5py_h5map_attributes(vds, copy["h5map"])
@@ -1259,7 +1321,8 @@ class NXSFile:
 
     def add_h5py_attributes(self, node, item):
         """ adds attributes of a channel description with h5py, each on
-        its own
+        its own, as :meth:`add_attributes` without empty lists, None or
+        dictionaries
 
         :param node: h5py dataset
         :type node: :class:`h5py.Dataset`
@@ -1268,8 +1331,12 @@ class NXSFile:
         """
         for anm in set((item or {}).keys()) - NOATTRS:
             avl = item[anm]
-            if isinstance(avl, list) and not avl:
-                # an empty list has no type
+            first = avl
+            while isinstance(first, list) and len(first):
+                first = first[0]
+            if isinstance(first, list) or first is None or \
+                    isinstance(first, dict):
+                # e.g. empty lists of sardana channels have no type
                 continue
             nanm = ATTRDESC.get(anm, anm)
             try:
@@ -2467,8 +2534,18 @@ class NXSFile:
                 root = self.__mfile.root()
                 root.close()
                 self.__mfile.close()
-        finally:
+        except Exception:
+            # the file may be still open in hdf5: not opened with h5py,
+            # possibly with another hdf5 library
             self.__mfile = None
-            # the streams of the plugin writers with h5py, also when the
-            # h5cpp file cannot be closed properly
-            self.write_plugin_streams()
+            if self.__pwriters:
+                self._streams.error(
+                    "NXSFile::close() - the file is not closed properly, "
+                    "the plugin streams %s are not written"
+                    % ", ".join(sorted(self.__pwriters)))
+            self.__pwriters = {}
+            self.__pcopies = []
+            raise
+        self.__mfile = None
+        # the streams of the plugin writers with h5py, the file is closed
+        self.write_plugin_streams()
