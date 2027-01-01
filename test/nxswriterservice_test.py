@@ -488,9 +488,12 @@ class NXSWriterServiceTest(unittest.TestCase):
         fun = sys._getframe().f_code.co_name
         print("Run: %s.%s() " % (self.__class__.__name__, fun))
 
+        stopping = []
+
         class FakeFile(object):
             plugin_errors = ["the plugin streams lima2 are not written"]
-            read_errors = []
+            # also of the last references
+            read_errors = ["ref cannot be read"]
 
             def write_init_snapshot(self):
                 pass
@@ -510,6 +513,7 @@ class NXSWriterServiceTest(unittest.TestCase):
             def close(self):
                 # the service is stopped while the file is closed
                 time.sleep(0.3)
+                stopping.append(self.stopping())
                 raise RuntimeError("root close failed")
 
         orig = NXSWriterServiceModule.create_nexus_file
@@ -528,6 +532,8 @@ class NXSWriterServiceTest(unittest.TestCase):
         time.sleep(0.1)
         svc.join_scans(stop=True)
         errors = svc.errors()
+        self.assertEqual(stopping, [True])
+        self.assertIn("ref cannot be read", errors)
         self.assertIn("root close failed", errors)
         self.assertIn("the plugin streams lima2 are not written", errors)
         self.assertIn("the scan points are not written: 'points'", errors)

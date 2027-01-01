@@ -257,6 +257,7 @@ class NXSWriterService:
             for key in list(self.__sws.keys()):
                 sw = self.__sws[key]
                 if stop:
+                    sw.stopping = True
                     sw.running = False
                 if not sw.running and (stop or not sw.is_alive()):
                     stopped.append(self.__sws.pop(key))
@@ -332,6 +333,8 @@ class ScanWriter(threading.Thread):
         self._streams = streams
         #: (:obj:`bool`) service running flag
         self.running = True
+        #: (:obj:`bool`) the service is stopped
+        self.stopping = False
         #: (:obj:`bool`) service error flag
         self.error = False
         #: (:obj:`int`) scan timeout in seconds
@@ -384,6 +387,7 @@ class ScanWriter(threading.Thread):
 
             if nxsfl is None:
                 return
+            nxsfl.stopping = lambda: self.stopping
 
             self._streams.info(
                 "NXSWriterService::write_scan INIT: %s" % self._scan.number)
@@ -411,12 +415,6 @@ class ScanWriter(threading.Thread):
                         "NXSWriterService::write_scan SCAN POINT: %s %s"
                         % (self._scan.number, str(e)))
                     break
-            # channels which cannot be read any more
-            read_errors = getattr(nxsfl, "read_errors", None)
-            if isinstance(read_errors, list) and read_errors:
-                self.error = True
-                with self.error_lock:
-                    self.errors.extend(read_errors)
             counter = 0
             while self._scan.state < ScanState.CLOSED and self.running:
                 counter += 1
@@ -448,12 +446,13 @@ class ScanWriter(threading.Thread):
                 with self.error_lock:
                     self.errors.append(str(e))
                 self._streams.error("NXSWriterService::error %s" % str(e))
-            # plugin streams which are not written or incomplete
-            plugin_errors = getattr(nxsfl, "plugin_errors", None)
-            if isinstance(plugin_errors, list) and plugin_errors:
-                self.error = True
-                with self.error_lock:
-                    self.errors.extend(plugin_errors)
+            # channels and plugin streams which are not written or incomplete
+            for name in ("read_errors", "plugin_errors"):
+                errors = getattr(nxsfl, name, None)
+                if isinstance(errors, list) and errors:
+                    self.error = True
+                    with self.error_lock:
+                        self.errors.extend(errors)
             self.running = False
 
 

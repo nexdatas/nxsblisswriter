@@ -38,9 +38,15 @@ import os
 # from blissdata.redis_engine.scan import ScanState
 try:
     # blissdata >= 2 (blissdata.redis_engine.exceptions is removed in 3)
-    from blissdata.exceptions import EndOfStream
+    from blissdata.exceptions import EndOfStream, IndexNoMoreThereError
 except ImportError:
-    from blissdata.redis_engine.exceptions import EndOfStream
+    from blissdata.redis_engine.exceptions import (
+        EndOfStream, IndexNoMoreThereError)
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 try:
     # blissdata >= 2.4 (blissdata.streams.base is deprecated)
@@ -153,9 +159,20 @@ PLUGIN_WRITERS = ["lima2"]
 #:    channel is not read any more
 BROKEN_READS = 10
 
+#: (:obj:`float`) delay in seconds of repeated reads of the last references
+REF_RETRY_DELAY = 0.2
+
 #: (:obj:`tuple` <:obj:`str`>) attributes of the position of a blissdata
 #:    cursor, restored before a failed read is repeated
 CURSOR_POSITION = ("_ll_index", "_ll_eos", "_hl_index", "_hl_eos")
+
+#: (:obj:`float`) time in seconds to wait for the next data of a channel,
+#:    e.g. so that a scan without data can be stopped
+READ_TIMEOUT = 1.0
+
+#: (:obj:`float`) time in seconds to wait for the other scans of a file when
+#:    the service is stopped
+STOP_WAIT_TIME = 10.0
 
 #: (:obj:`int`) retries of opening an existing file, e.g. for the plugin
 #:    writers
@@ -163,6 +180,29 @@ PLUGIN_OPEN_RETRIES = 5
 
 #: (:obj:`float`) delay of the first retry in seconds, longer for the next
 PLUGIN_OPEN_DELAY = 0.5
+
+
+def is_locked(fname):
+    """ checks if a file is locked by HDF5 of another program
+
+    :param fname: file name
+    :type fname: :obj:`str`
+    :returns: if the file is locked
+    :rtype: :obj:`bool`
+    """
+    if fcntl is None:
+        return False
+    try:
+        with open(fname, "r+b") as fl:
+            try:
+                fcntl.flock(fl, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fl, fcntl.LOCK_UN)
+            except BlockingIOError:
+                return True
+    except OSError:
+        # e.g. missing or without the permissions
+        pass
+    return False
 
 
 class FileAccess(object):
@@ -179,8 +219,7 @@ class FileAccess(object):
         #: (:obj:`dict` <:obj:`str`, :obj:`list` <:class:`weakref.ref`>>)
         #:    :class:`NXSFile` objects with the file open with h5cpp
         self.__users = {}
-        #: (:obj:`set` <:obj:`str`>) files of the plugin writers, also
-        #:    before they are closed by the other scans
+        #: (:obj:`set` <:obj:`str`>) files open by the plugin writers
         self.__exclusive = set()
 
     def __remove(self, path, owner=None):
@@ -219,9 +258,10 @@ class FileAccess(object):
             self.__condition.notify_all()
 
     @contextlib.contextmanager
-    def exclusive(self, path, owner, waiting=None):
+    def exclusive(self, path, owner, waiting=None, stopping=None):
         """ the closed file for the plugin writers, when the other scans
-        have closed it; scans which start later wait for it
+        have closed it; scans which start before, e.g. while a scan does not
+        end, are not blocked, scans which start later wait for it
 
         :param path: file path
         :type path: :obj:`str`
@@ -229,20 +269,28 @@ class FileAccess(object):
         :type owner: :class:`NXSFile`
         :param waiting: called once if the file is open
         :type waiting: `callable`
+        :param stopping: provides if the service is stopped, then the other
+                         scans are waited for only :data:`STOP_WAIT_TIME`
+        :type stopping: `callable`
         """
         with self.__condition:
             self.__remove(path, owner)
             self.__condition.notify_all()
-            while path in self.__exclusive:
-                self.__condition.wait()
-            self.__exclusive.add(path)
             if self.__remove(path):
                 # e.g. not closed objects of a failed scan
                 gc.collect()
             if self.__remove(path) and waiting is not None:
                 waiting()
-            while self.__remove(path):
-                self.__condition.wait(1.0)
+            end = None
+            while path in self.__exclusive or self.__remove(path):
+                if stopping is not None and stopping():
+                    if end is None:
+                        end = time.monotonic() + STOP_WAIT_TIME
+                    elif time.monotonic() > end:
+                        raise TimeoutError(
+                            "the file is still open by another scan")
+                self.__condition.wait(0.5)
+            self.__exclusive.add(path)
         try:
             yield
         finally:
@@ -686,6 +734,12 @@ class NXSFile:
         self.__read_errors = []
         #: (:obj:`list` <:obj:`str`>) errors of the plugin streams
         self.__plugin_errors = []
+        #: (:obj:`dict` <:obj:`str`, :obj:`int`>) expired points of channels
+        self.__expired = {}
+        #: (:obj:`set` <:obj:`str`>) datasets with data not written
+        self.__unwritten = set()
+        #: (`callable`) provides if the service is stopped
+        self.stopping = None
         #: (:obj:`bool`) missing packages of the plugin writers reported
         self.__nowriters = False
         #: (:obj:`set` <:obj:`str`>) paths of the plugin streams, whose
@@ -788,8 +842,9 @@ class NXSFile:
             raise
 
     def retry_open(self, opener):
-        """ opens an existing file with retries, e.g. when it is shortly
-        opened by another program
+        """ opens an existing file with retries if it is locked, e.g. when
+        it is shortly opened by another program; other errors, e.g. of a
+        damaged or read-only file, are raised at once
 
         :param opener: function opening the file
         :type opener: `callable`
@@ -800,6 +855,9 @@ class NXSFile:
             try:
                 return opener()
             except Exception as e:
+                if not is_locked(str(self.__fpath.absolute())):
+                    # once more, as the lock could be released just now
+                    break
                 self._streams.warn(
                     "NXSFile::retry_open() - %s cannot be opened, "
                     "attempt %s of %s: %s"
@@ -1651,11 +1709,25 @@ class NXSFile:
         if not self.__pwriters:
             return
         path = os.path.realpath(str(self.__fpath))
-        with FILE_ACCESS.exclusive(
-                path, self, lambda: self._streams.info(
-                    "NXSFile::write_plugin_streams() - waiting for the other "
-                    "scans of %s" % self.__fpath)):
-            self.write_plugin_file()
+        try:
+            with FILE_ACCESS.exclusive(
+                    path, self, lambda: self._streams.warn(
+                        "NXSFile::write_plugin_streams() - waiting for the "
+                        "other scans of %s" % self.__fpath),
+                    lambda: self.stopping is not None and self.stopping()):
+                self.write_plugin_file()
+        except TimeoutError as e:
+            self.plugin_error(
+                "NXSFile::write_plugin_streams() - the plugin streams "
+                "%s are not written: %s"
+                % (", ".join(sorted(self.__pwriters)), str(e)))
+            links = self.dangling_plugin_links()
+            if links:
+                self._streams.error(
+                    "NXSFile::write_plugin_streams() - the soft links %s "
+                    "point to no data" % ", ".join(links))
+            self.__pwriters = {}
+            self.__pcopies = []
 
     def write_plugin_file(self):
         """ writes the streams of the plugin writers into the file, which is
@@ -1691,9 +1763,10 @@ class NXSFile:
                     try:
                         pw["writer"].flush(fl)
                     except Exception as e:
-                        self._streams.error(
-                            "NXSFile::write_plugin_streams() - flush %s %s: "
-                            "%s" % (key, pw["h5path"], str(e)))
+                        self.plugin_error(
+                            "NXSFile::write_plugin_streams() - flush %s %s, "
+                            "the data can be incomplete: %s"
+                            % (key, pw["h5path"], str(e)))
                     try:
                         node = pw["writer"].close(fl)
                     except Exception as e:
@@ -2153,20 +2226,34 @@ class NXSFile:
         """
         active = set()
         for key, cursor in list(self.__ref_cursors.items()):
+            position = None
             try:
                 while True:
+                    position = self.cursor_position(cursor)
                     view = cursor.read(block=False)
                     if view is None:
                         break
                     self.__refs[key].extend(view.get_data())
+                self.__read_failures.pop(key, None)
                 active.add(key)
             except EndOfStream:
                 self.__ref_cursors.pop(key)
             except Exception as e:
-                self._streams.error(
-                    "NXSFile::read_refs() - %s: %s" % (key, str(e)))
-                self.__ref_cursors.pop(key)
+                # the same references read again by the next call
+                if self.read_failed(key, e, cursor, position):
+                    self.__ref_cursors.pop(key)
+                else:
+                    active.add(key)
         return active
+
+    def read_last_refs(self):
+        """ reads the last events of reference streams, also after short
+        errors
+        """
+        self.read_refs()
+        while any(key in self.__read_failures for key in self.__ref_cursors):
+            time.sleep(REF_RETRY_DELAY)
+            self.read_refs()
 
     def create_ref_dataset(self, root, key, vl):
         """ creates a virtual dataset of frames referenced by a stream
@@ -2358,7 +2445,8 @@ class NXSFile:
         rs = self.read_refs()
         eos = set()
         eose = None
-        retrying = False
+        # labels to be read again in the next call
+        retrying = set()
         for ch in self.channels:
             if "label" not in ch:
                 # reported by prepareChannels
@@ -2376,20 +2464,32 @@ class NXSFile:
             if ch["label"] not in self.__cursors:
                 # e.g. a channel of virtual datasets without a stream
                 continue
-            if ch["label"] in eos:
+            if ch["label"] in eos or ch["label"] in retrying:
                 continue
             cursor = self.__cursors[ch["label"]]
             position = self.cursor_position(cursor)
             values = None
+            expired = 0
             try:
-                val = cursor.read()
+                val = cursor.read(timeout=READ_TIMEOUT)
+                if val is None:
+                    # no new data yet
+                    self.__read_failures.pop(ch["label"], None)
+                    rs.add(ch["label"])
+                    continue
                 # virtual datasets are created after the scan, without data
                 vds = ch["label"] in self.__vds and not any(
                     name in self.__nxfields
                     for name in self.__lbnames.get(ch["label"], []))
-                if ch["label"] not in self.__pwriters and not vds:
+                if ch["label"] in self.__pwriters:
+                    # before the writer uses it, e.g. a short error of the
+                    # references to the frames
+                    self.check_references(val)
+                elif not vds:
                     # also e.g. frames of files not available yet
-                    values = val.get_data()
+                    values, expired = self.view_data(val)
+                    if expired:
+                        self.points_expired(ch["label"], expired)
                 rs.add(ch["label"])
             except EndOfStream as e:
                 self._streams.debug(
@@ -2405,7 +2505,7 @@ class NXSFile:
                 if self.read_failed(ch["label"], e, cursor, position):
                     eos.add(ch["label"])
                 else:
-                    retrying = True
+                    retrying.add(ch["label"])
                 continue
             self.__read_failures.pop(ch["label"], None)
             if vds:
@@ -2426,30 +2526,19 @@ class NXSFile:
                         "data of the stream is not written"
                         % (ch["label"], str(e)))
                 continue
-            try:
-                key = ch["label"]
-                # print("CHANNEL", ch["label"], ch["shape"], values)
-                npoints = len(values)
-                for name in self.__lbnames.get(key, [key]):
-                    if npoints:
-                        oldshape = \
-                            self.__nxfields[name].dataspace.current_dimensions
-                        rank = len(oldshape)
-                        if rank:
-                            offset = [0] * rank
-                            block = list(oldshape)
-                            offset[0] = oldshape[0]
-                            block[0] = npoints
-                            selection = h5cpp.dataspace.Hyperslab(
-                                offset=offset, block=block)
-                            self.__nxfields[name].extent(0, npoints)
-                            # print(self.__nxfields[name].dataspace.current_dimensions)
-                            # print(offset, block)
-                            self.__nxfields[name].write(values, selection)
-            except Exception as e:
-                self._streams.error(
-                    "NXSFile::write_scan_points()- %s %s %s %s"
-                    % (ch, key, values, str(e)))
+            key = ch["label"]
+            for name in self.__lbnames.get(key, [key]):
+                # one dataset does not stop the other ones of the stream
+                try:
+                    self.write_points(self.__nxfields[name], values, expired)
+                except Exception as e:
+                    message = "the data of %s is not written into %s: %s" % (
+                        key, name, str(e))
+                    self._streams.error(
+                        "NXSFile::write_scan_points() - %s" % message)
+                    if name not in self.__unwritten:
+                        self.__unwritten.add(name)
+                        self.__read_errors.append(message)
         # npoints = len(values[0])
 
         # for i in range(npoints):
@@ -2462,6 +2551,88 @@ class NXSFile:
                 raise eose
             else:
                 raise EndOfStream("No active channels")
+
+    @classmethod
+    def write_points(cls, field, values, expired=0):
+        """ adds points to a dataset
+
+        :param field: dataset
+        :type field: :class:`pninexus.h5cpp.node.Dataset`
+        :param values: values of the points
+        :type values: :obj:`list` <`any`>
+        :param expired: number of expired points before them, which get the
+                        fill value, so that the next points are not shifted
+        :type expired: :obj:`int`
+        """
+        npoints = len(values)
+        rank = len(field.dataspace.current_dimensions)
+        if not rank:
+            return
+        if expired:
+            field.extent(0, expired)
+        if npoints:
+            oldshape = field.dataspace.current_dimensions
+            offset = [0] * rank
+            block = list(oldshape)
+            offset[0] = oldshape[0]
+            block[0] = npoints
+            selection = h5cpp.dataspace.Hyperslab(
+                offset=offset, block=block)
+            field.extent(0, npoints)
+            field.write(values, selection)
+
+    @classmethod
+    def view_data(cls, view):
+        """ provides the data of a view without the points which have
+        expired in redis, as reading them again does not help
+
+        :param view: stream view
+        :type view: :class:`blissdata.streams.BaseView`
+        :returns: data and the number of expired points before it
+        :rtype: (:obj:`list` <`any`>, :obj:`int`)
+        """
+        try:
+            return view.get_data(), 0
+        except IndexNoMoreThereError:
+            number = len(view)
+            expired = getattr(
+                getattr(view, "_events", None), "nb_expired", number)
+            if not isinstance(expired, int) or not 0 < expired < number:
+                return [], number
+            try:
+                return view.get_data(expired), expired
+            except IndexNoMoreThereError:
+                return [], number
+
+    @classmethod
+    def check_references(cls, view):
+        """ gets the references of a view, e.g. of lima-like streams, whose
+        errors can be temporary, before the plugin writer takes the view: it
+        could have taken a part of it before an error
+
+        :param view: stream view
+        :type view: :class:`blissdata.streams.BaseView`
+        """
+        references = getattr(view, "get_references", None)
+        if references is not None:
+            try:
+                references()
+            except IndexNoMoreThereError:
+                # not temporary, an error of the plugin writer
+                pass
+
+    def points_expired(self, label, number):
+        """ counts points which have expired in redis before they are read
+
+        :param label: channel label
+        :type label: :obj:`str`
+        :param number: number of points
+        :type number: :obj:`int`
+        """
+        self.__expired[label] = self.__expired.get(label, 0) + number
+        self._streams.error(
+            "NXSFile::write_scan_points() - %s points of %s have expired, "
+            "i.e. they have fill values" % (number, label))
 
     @classmethod
     def cursor_position(cls, cursor):
@@ -2528,12 +2699,15 @@ class NXSFile:
 
     @property
     def read_errors(self):
-        """ errors of channels which cannot be read any more
+        """ errors of channels which cannot be read any more, or whose data
+        is not complete
 
         :returns: error messages
         :rtype: :obj:`list` <:obj:`str`>
         """
-        return list(self.__read_errors)
+        return list(self.__read_errors) + [
+            "%s points of %s have expired before they were read"
+            % (number, label) for label, number in self.__expired.items()]
 
     def write_final_snapshot(self):
         """ write final data
@@ -2574,7 +2748,7 @@ class NXSFile:
             return
         # self._streams.info("CREATE VDS %s" % (self.__vds))
 
-        self.read_refs()
+        self.read_last_refs()
         for key, vl in self.__vds.items():
             if key in ddesc:
                 desc = ddesc[key]
