@@ -246,6 +246,9 @@ class NXSWriterService:
     def join_scans(self, stop=False):
         """ join scans  which are stopped
 
+        Writers which still close their files, e.g. wait for another scan
+        of the file, are joined later, or with the stop flag waited for.
+
         :param stop: stop all scans flag
         :type stop: :obj:`bool`
         """
@@ -255,13 +258,14 @@ class NXSWriterService:
                 sw = self.__sws[key]
                 if stop:
                     sw.running = False
-                if not sw.running:
+                if not sw.running and (stop or not sw.is_alive()):
                     stopped.append(self.__sws.pop(key))
         for sw in stopped:
+            # its last errors are added when the file is closed
+            sw.join()
             if sw.error:
                 with self.__error_lock:
                     self.__errors.extend(sw.errors[:])
-            sw.join()
 
     def get_status(self):
         """ get writer service status
@@ -398,7 +402,14 @@ class ScanWriter(threading.Thread):
                     time.sleep(self.__point_sleep_time)
                 except EndOfStream:
                     break
-                except Exception:
+                except Exception as e:
+                    self.error = True
+                    with self.error_lock:
+                        self.errors.append(
+                            "the scan points are not written: %s" % str(e))
+                    self._streams.error(
+                        "NXSWriterService::write_scan SCAN POINT: %s %s"
+                        % (self._scan.number, str(e)))
                     break
             # channels which cannot be read any more
             read_errors = getattr(nxsfl, "read_errors", None)

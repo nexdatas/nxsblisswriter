@@ -411,6 +411,9 @@ class NXSWriterServiceTest(unittest.TestCase):
                 self.error = False
                 self.joined = False
 
+            def is_alive(self):
+                return self.running
+
             def join(self):
                 self.joined = True
 
@@ -496,7 +499,7 @@ class NXSWriterServiceTest(unittest.TestCase):
                 pass
 
             def write_scan_points(self):
-                raise NXSWriterServiceModule.EndOfStream("end")
+                raise KeyError("points")
 
             def updateVDS(self):
                 pass
@@ -505,6 +508,8 @@ class NXSWriterServiceTest(unittest.TestCase):
                 pass
 
             def close(self):
+                # the service is stopped while the file is closed
+                time.sleep(0.3)
                 raise RuntimeError("root close failed")
 
         orig = NXSWriterServiceModule.create_nexus_file
@@ -519,14 +524,13 @@ class NXSWriterServiceTest(unittest.TestCase):
             {"save": True, "filename": "/tmp/nxsbw_save.nxs"})
         svc._NXSWriterService__running = True
         self.assertTrue(svc.save_scan("scankey"))
-        # the scan writer finished before its errors are collected
-        for sw in list(svc._NXSWriterService__sws.values()):
-            sw.join()
-            self.assertTrue(sw.error)
+        # the errors of closing are collected as well
+        time.sleep(0.1)
         svc.join_scans(stop=True)
         errors = svc.errors()
         self.assertIn("root close failed", errors)
         self.assertIn("the plugin streams lima2 are not written", errors)
+        self.assertIn("the scan points are not written: 'points'", errors)
 
 
 if __name__ == '__main__':
