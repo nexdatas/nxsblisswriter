@@ -581,6 +581,15 @@ class NXSFile:
         self.__read_failures = {}
         #: (:obj:`list` <:obj:`str`>) errors of channels not read any more
         self.__read_errors = []
+        #: (:obj:`list` <:obj:`str`>) errors of the plugin streams
+        self.__plugin_errors = []
+        #: (:obj:`set` <:obj:`str`>) paths of the plugin streams, whose
+        #:     INIT snapshot items and links wait for prepareChannels
+        self.__defer_paths = set()
+        #: (:obj:`list` <:obj:`dict`>) deferred INIT snapshot items
+        self.__deferred_items = []
+        #: (:obj:`list` <:obj:`dict`>) deferred INIT datasource links
+        self.__deferred_links = []
         #: (:obj:`dict` <:obj:`str`, :obj:`dict`>) plugin writers of streams
         #:     with their nexus paths and attributes
         self.__pwriters = {}
@@ -834,11 +843,82 @@ class NXSFile:
             h5path = "%s@%s" % (h5path, attr)
         return h5path in self.__h5map.paths
 
+    def plugin_stream_paths(self):
+        """ provides the paths of the streams of the plugin writers
+        before prepareChannels
+
+        :returns: hdf5 paths
+        :rtype: :obj:`set` <:obj:`str`>
+        """
+        paths = set()
+        if not self.__plugin_writers:
+            return paths
+        try:
+            streams = self.__scan.streams
+            if self.__h5map is not None:
+                locations = [(key, path)
+                             for path, key, _ in self.__h5map.streams]
+            else:
+                locations = []
+                for ch in (self.__scan.info.get("datadesc") or {}).values():
+                    if "stream" in ch and ch["stream"] not in ["stream"]:
+                        continue
+                    key = ch.get("label")
+                    locations.append((key, ch.get(
+                        "nexus_path",
+                        "%s/%s" % (self.__default_nexus_path, key))))
+            for key, nxpath in locations:
+                stream = streams.get(key)
+                if stream is not None and \
+                        self.plugin_writer(stream, key) is not None:
+                    paths.add("/" + "/".join(
+                        nd.split(":")[0] for nd in nxpath.split("/") if nd))
+        except Exception as e:
+            self._streams.warn(
+                "NXSFile::plugin_stream_paths() - %s" % str(e))
+        return paths
+
+    def snapshot_item_path(self, item, default_nexus_path):
+        """ provides the hdf5 path of a snapshot item without attribute
+
+        :param item: snapshot item
+        :type item: :obj:`dict`
+        :param default_nexus_path: default nexus path
+        :type default_nexus_path: :obj:`str`
+        :returns: hdf5 path
+        :rtype: :obj:`str`
+        """
+        nxpath = (item.get("nexus_path", default_nexus_path) or "")
+        nxpath = nxpath.split("@", 1)[0]
+        return "/" + "/".join(
+            nd.split(":")[0] for nd in nxpath.split("/") if nd)
+
+    def write_deferred_init(self):
+        """ writes the INIT snapshot items and datasource links at the
+        paths of plugin streams, after prepareChannels
+        """
+        self.__defer_paths = set()
+        items, self.__deferred_items = self.__deferred_items, []
+        links, self.__deferred_links = self.__deferred_links, []
+        if items:
+            root = self.__mfile.root()
+            for ds, item, default in items:
+                try:
+                    self.write_snapshot_item(root, item, default)
+                except Exception as e:
+                    self._streams.error(
+                        "NXSFile::write_deferred_init() %s %s %s"
+                        % (ds, item, str(e)))
+        if links:
+            self.create_datasource_links(["INIT"], links)
+
     def write_init_snapshot(self):
         """ write init data
         """
         si = self.__scan.info
         root = self.__mfile.root()
+        # the paths of the plugin streams are known after prepareChannels
+        self.__defer_paths = self.plugin_stream_paths()
         snapshot = {}
         if "snapshot" in si:
             snapshot = si["snapshot"]
@@ -851,6 +931,11 @@ class NXSFile:
                     strategy = item["strategy"]
                 if not strategy or strategy in ["INIT"]:
                     if self.skip_snapshot_item(item):
+                        continue
+                    default = "%s/%s" % (self.__default_nexus_path, ds)
+                    if self.__defer_paths and self.snapshot_item_path(
+                            item, default) in self.__defer_paths:
+                        self.__deferred_items.append((ds, item, default))
                         continue
                     try:
                         # print("WRITE", ds, strategy)
@@ -870,8 +955,20 @@ class NXSFile:
     def prepareChannels(self):
         """ prepare cursors
         """
-        if self.__h5map is not None:
-            return self.prepare_h5map_channels()
+        try:
+            if self.__h5map is not None:
+                self.prepare_h5map_channels()
+            else:
+                self.prepare_xml_channels()
+        finally:
+            # the channels of the prepared streams, not of an earlier read
+            self.__dict__.pop("channels", None)
+            self.__dict__.pop("labels", None)
+            self.write_deferred_init()
+
+    def prepare_xml_channels(self):
+        """ prepare cursors of the channels of the XML configuration
+        """
         self.__cursors = {}
         self.__nxfields = {}
         #         for key, stream in self.__scan.streams.items():
@@ -1287,7 +1384,7 @@ class NXSFile:
             try:
                 fl = self.open_h5py_file()
             except Exception as e:
-                self._streams.error(
+                self.plugin_error(
                     "NXSFile::write_plugin_streams() - the plugin streams "
                     "%s are not written: %s"
                     % (", ".join(sorted(self.__pwriters)), str(e)))
@@ -1299,13 +1396,13 @@ class NXSFile:
                     try:
                         self.create_h5py_groups(fl, pw["nxpath"])
                     except Exception as e:
-                        self._streams.error(
-                            "NXSFile::write_plugin_streams() - %s %s: %s"
-                            % (key, pw["h5path"], str(e)))
+                        self.plugin_error(
+                            "NXSFile::write_plugin_streams() - %s %s is not "
+                            "written: %s" % (key, pw["h5path"], str(e)))
                         continue
                     if fl.get(pw["h5path"], getlink=True) is not None:
                         # e.g. created after prepareChannels
-                        self._streams.error(
+                        self.plugin_error(
                             "NXSFile::write_plugin_streams() - %s exists, "
                             "the %s stream of its plugin writer is not "
                             "written" % (pw["h5path"], key))
@@ -1319,17 +1416,17 @@ class NXSFile:
                     try:
                         node = pw["writer"].close(fl)
                     except Exception as e:
-                        self._streams.error(
+                        self.plugin_error(
                             "NXSFile::write_plugin_streams() - close %s %s: "
                             "%s" % (key, pw["h5path"], str(e)))
                         continue
                     nodes[key] = node
                     if pw.get("failed"):
-                        self._streams.warn(
+                        self.plugin_error(
                             "NXSFile::write_plugin_streams() - %s %s is "
                             "incomplete: only %s views appended before: %s"
                             % (key, pw["h5path"], pw.get("appended", 0),
-                               pw["failed"]))
+                               pw["failed"]), warning=True)
                     if node is not None:
                         self.add_h5py_attributes(node, pw["desc"])
                         self.add_h5py_h5map_attributes(node, pw["h5map"])
@@ -1344,9 +1441,76 @@ class NXSFile:
                         self._streams.error(
                             "NXSFile::write_plugin_streams() - %s %s: %s"
                             % (copy["key"], copy["h5path"], str(e)))
+                # other soft links, e.g. of the h5map or datasources, to
+                # the paths of writers without data
+                missing = [pw["h5path"] for pw in self.__pwriters.values()
+                           if fl.get(pw["h5path"]) is None]
+                if missing:
+                    try:
+                        self.remove_dangling_links(fl, missing)
+                    except Exception as e:
+                        self._streams.error(
+                            "NXSFile::write_plugin_streams() - soft links "
+                            "to %s: %s" % (", ".join(missing), str(e)))
         finally:
             self.__pwriters = {}
             self.__pcopies = []
+
+    def plugin_error(self, message, warning=False):
+        """ logs an error of the plugin streams, reported as a scan error
+
+        :param message: error message
+        :type message: :obj:`str`
+        :param warning: logged as a warning
+        :type warning: :obj:`bool`
+        """
+        if warning:
+            self._streams.warn(message)
+        else:
+            self._streams.error(message)
+        self.__plugin_errors.append(message.split(" - ", 1)[-1])
+
+    @property
+    def plugin_errors(self):
+        """ errors of the plugin streams, e.g. not written or incomplete
+
+        :returns: error messages
+        :rtype: :obj:`list` <:obj:`str`>
+        """
+        return list(self.__plugin_errors)
+
+    def remove_dangling_links(self, fl, targets):
+        """ removes soft links to not written paths of plugin streams,
+        also to items below them
+
+        :param fl: h5py file
+        :type fl: :class:`h5py.File`
+        :param targets: paths of the plugin streams
+        :type targets: :obj:`list` <:obj:`str`>
+        """
+        dangling = []
+
+        def walk(grp):
+            for name in list(grp.keys()):
+                link = grp.get(name, getlink=True)
+                path = "%s/%s" % (grp.name.rstrip("/"), name)
+                if isinstance(link, h5py.SoftLink):
+                    target = link.path if link.path.startswith("/") \
+                        else "%s/%s" % (grp.name.rstrip("/"), link.path)
+                    if any(target == tg or target.startswith(tg + "/")
+                           for tg in targets) and fl.get(path) is None:
+                        dangling.append(path)
+                elif isinstance(link, h5py.HardLink):
+                    child = grp.get(name)
+                    if isinstance(child, h5py.Group):
+                        walk(child)
+        walk(fl)
+        for path in dangling:
+            del fl[path]
+        if dangling:
+            self._streams.warn(
+                "NXSFile::remove_dangling_links() - %s removed: %s not "
+                "written" % (", ".join(dangling), ", ".join(targets)))
 
     def open_h5py_file(self):
         """ opens the closed file with h5py for the plugin writers, with
@@ -1487,6 +1651,10 @@ class NXSFile:
         parent, _, name = path.rpartition("/")
         tmp = "%s/.%s.nxsnew" % (parent, name)
         old = "%s/.%s.nxsold" % (parent, name)
+        for stale in (tmp, old):
+            # e.g. of a previous scan in the appended file
+            if fl.get(stale, getlink=True) is not None:
+                del fl[stale]
         try:
             dset = create(tmp)
         except Exception as e:
@@ -1521,8 +1689,16 @@ class NXSFile:
         except Exception as e:
             # the old link or dataset back
             if old is not None:
-                fl.move(old, path)
-            del fl[tmp]
+                try:
+                    fl.move(old, path)
+                except Exception as e2:
+                    self._streams.error(
+                        "NXSFile::write_plugin_copy() - %s kept as %s: %s"
+                        % (path, old, str(e2)))
+            try:
+                del fl[tmp]
+            except Exception:
+                pass
             self._streams.error(
                 "NXSFile::write_plugin_copy() - %s: %s" % (path, str(e)))
             return
@@ -1916,6 +2092,9 @@ class NXSFile:
                 continue
             if ch["label"] in self.__broken_channels:
                 eos.add(ch["label"])
+                continue
+            if ch["label"] not in self.__cursors:
+                # e.g. a channel of virtual datasets without a stream
                 continue
             try:
                 if ch["label"] in eos:
@@ -2773,18 +2952,29 @@ class NXSFile:
                         return str(value).strip()
         return None
 
-    def create_datasource_links(self, strategies):
+    def create_datasource_links(self, strategies, dslinks=None):
         """ creates links with targets provided by their datasources
 
         :param strategies: link strategies, e.g. ``["INIT"]``
         :type strategies: :obj:`list` <:obj:`str`>
+        :param dslinks: links, all links for None
+        :type dslinks: :obj:`list` <:obj:`dict`>
         """
-        if not self.__dslinks or self.__mfile is None:
+        if dslinks is None:
+            dslinks = self.__dslinks
+        if not dslinks or self.__mfile is None:
             return
         root = self.__mfile.root()
         localfile = os.path.abspath(str(self.__fpath))
-        for dslink in self.__dslinks:
+        for dslink in dslinks:
             if dslink["strategy"] not in strategies:
+                continue
+            if self.__defer_paths and "/" + "/".join(
+                    nd for nd in ("%s/%s" % (
+                        dslink["parent"], dslink["name"])).split("/")
+                    if nd) in self.__defer_paths:
+                # after prepareChannels
+                self.__deferred_links.append(dslink)
                 continue
             target = self.datasource_value(dslink) or dslink["target"]
             if not target:
@@ -2926,7 +3116,7 @@ class NXSFile:
             # possibly with another hdf5 library
             self.__mfile = None
             if self.__pwriters:
-                self._streams.error(
+                self.plugin_error(
                     "NXSFile::close() - the file is not closed properly, "
                     "the plugin streams %s are not written"
                     % ", ".join(sorted(self.__pwriters)))

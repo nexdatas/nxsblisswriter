@@ -1039,6 +1039,13 @@ class FakeFlakyStream(FakeStream):
         return cursor
 
 
+class FakeFailingCloseWriter(FakePluginWriter):
+    """ a writer whose close fails """
+
+    def close(self, file):
+        raise RuntimeError("close of the writer failed")
+
+
 class FakePluginModule(object):
     """ plugin module replacement """
 
@@ -1065,6 +1072,7 @@ class PluginWriterTest(unittest.TestCase):
             "noflush": FakePluginModule(FakeFailingFlushWriter),
             "strings": FakePluginModule(FakeStringWriter),
             "badappend": FakePluginModule(FakeBadAppendWriter),
+            "noclose": FakePluginModule(FakeFailingCloseWriter),
             "scan_sequence": FakePluginModule(None),
         }
         patcher = patch.object(
@@ -1075,7 +1083,8 @@ class PluginWriterTest(unittest.TestCase):
         # the fake plugins written by their writers, no retry delays
         for name, value in (
                 ("PLUGIN_WRITERS", ["lima2", "linked", "noflush", "strings",
-                                    "scan_sequence", "badappend"]),
+                                    "scan_sequence", "badappend",
+                                    "noclose"]),
                 ("PLUGIN_OPEN_DELAY", 0)):
             patcher = patch.object(NXSFileModule, name, value)
             patcher.start()
@@ -1690,7 +1699,8 @@ class PluginWriterTest(unittest.TestCase):
             del inst["children"]["det01"]["attributes"]
             data = h5map["children"]["entry"]["children"]["data"]
             data["children"]["det01"] = {
-                "type": "soft_link", "target": "/entry/instrument/det01"}
+                "type": "soft_link",
+                "target_path": "/entry/instrument/det01"}
         self.write("lima2", final=final,
                    h5map=self.second_location({"interpretation": "x"}))
         self.assertEqual(self.errors(), [])
@@ -1783,6 +1793,8 @@ class PluginWriterTest(unittest.TestCase):
         if snapshot is not None:
             info["snapshot"] = snapshot
         nxfl = create_nexus_file(FakeScan(info, streams), self.streams)
+        # as ScanWriter
+        nxfl.write_init_snapshot()
         nxfl.prepareChannels()
         with self.assertRaises(EndOfStream):
             for _ in range(passes):
@@ -2004,6 +2016,146 @@ class PluginWriterTest(unittest.TestCase):
         self.assertEqual(
             len([m for m in self.streams.messages if "no writer" in m[1]]),
             1)
+
+    def test_init_snapshot_on_plugin_path(self):
+        # INIT items at the plugin path wait for prepareChannels: the
+        # stream is written by its plugin writer with the attribute
+        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2)]
+        path = "/entry:NXentry/instrument:NXinstrument/det01"
+        snapshot = {
+            "det01_units": {"value": "counts", "dtype": "string",
+                            "strategy": "INIT", "nexus_path": path + "@units"},
+            "det01_init": {"value": "x", "dtype": "string",
+                           "strategy": "INIT", "nexus_path": path},
+            "title": {"value": "a title", "dtype": "string",
+                      "strategy": "INIT",
+                      "nexus_path": "/entry:NXentry/title"}}
+        self.datadesc_scan(
+            self.plugin_channels(),
+            {"det01": FakeStream(frames, dtype="uint16", shape=(2, 2),
+                                 plugin="lima2"),
+             "mot01": FakeStream([np.array([0.0, 0.5])])},
+            snapshot=snapshot)
+        self.assertEqual(len(FakePluginWriter.created), 1)
+        self.assertTrue(any("snapshot item is not written" in m[1]
+                            for m in self.streams.messages))
+        with h5py.File(self.fname, "r") as fl:
+            det = fl["/entry/instrument/det01"]
+            self.assertEqual(det[()].tolist(), frames[0].tolist())
+            self.assertEqual(det.attrs["units"], "counts")
+            # other INIT items as before
+            self.assertEqual(fl["/entry/title"][()], b"a title")
+
+    def test_channel_without_stream(self):
+        # a channel without a cursor, e.g. of virtual datasets, is no
+        # failed read
+        channels = self.plugin_channels()
+        channels["c3"] = {"label": "vds01", "name": "vds01",
+                          "nexus_path": "/entry:NXentry/data:NXdata/vds01"}
+        nxfl = self.datadesc_scan(
+            channels,
+            {"det01": FakeStream([np.arange(8, dtype="uint16").reshape(
+                2, 2, 2)], dtype="uint16", shape=(2, 2), plugin="lima2"),
+             "mot01": FakeStream([np.array([0.0, 0.5])])}, passes=12)
+        self.assertEqual(nxfl.read_errors, [])
+        self.assertFalse(any("cannot be read" in m[1]
+                             for m in self.streams.messages))
+
+    def test_plugin_errors(self):
+        # a stream which is not written is a scan error
+        nxfls = []
+
+        def close(nxfl):
+            nxfls.append(nxfl)
+            nxfl.close()
+        self.write("noclose", close=close, h5map=self.second_location())
+        errors = nxfls[0].plugin_errors
+        self.assertEqual(len(errors), 1)
+        self.assertIn("close of the writer failed", errors[0])
+        # the h5py file cannot be opened
+        os.remove(self.fname)
+        nxfls.clear()
+        with patch.object(NXSFileModule.h5py, "File",
+                          side_effect=OSError("locked")):
+            self.write("lima2", close=close)
+        self.assertTrue(any("not written" in e
+                            for e in nxfls[0].plugin_errors))
+        # an incomplete stream
+        os.remove(self.fname)
+        nxfls.clear()
+        self.write("badappend", close=close)
+        self.assertTrue(any("incomplete" in e
+                            for e in nxfls[0].plugin_errors))
+
+    def test_h5map_link_without_data(self):
+        # an h5map soft link to the dataset of a writer without data
+        h5map = self.det_h5map()
+        entry = h5map["children"]["entry"]["children"]
+        entry["measurement"] = {
+            "type": "group", "attributes": {"NX_class": "NXcollection"},
+            "children": {
+                "det01": {"type": "soft_link",
+                          "target_path": "/entry/instrument/det01"},
+                "title": {"type": "soft_link",
+                          "target_path": "/entry/title"}}}
+        self.write("lima2", h5map=h5map, frames=[])
+        with h5py.File(self.fname, "r") as fl:
+            self.assertIsNone(fl.get("/entry/measurement/det01",
+                                     getlink=True))
+            self.assertIsInstance(
+                fl.get("/entry/measurement/title", getlink=True),
+                h5py.SoftLink)
+        self.assertTrue(any("/entry/measurement/det01 removed" in m[1]
+                            for m in self.streams.messages))
+
+    def test_channels_read_before_prepare(self):
+        # channels read before prepareChannels: the plugin streams are read
+        frames = self.write("lima2", before=lambda nxfl: nxfl.channels)
+        self.assertEqual(len(FakePluginWriter.created), 1)
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+                             np.concatenate(frames).tolist())
+
+    def test_stale_temporary_names(self):
+        # temporary names of an earlier scan do not stop the replacement
+        def stale(nxfl):
+            root = nxfl._NXSFile__mfile.root()
+            data = root.get_group("entry").get_group("data")
+            nxfl.create_field(data, ".det01.nxsnew", "uint16", shape=[1])
+            nxfl.create_field(data, ".det01.nxsold", "uint16", shape=[1])
+        frames = self.write(
+            "lima2", h5map=self.second_location({"interpretation": "x"}),
+            before=stale)
+        self.assertEqual(self.errors(), [])
+        with h5py.File(self.fname, "r") as fl:
+            vds = fl["/entry/data/det01"]
+            self.assertTrue(vds.is_virtual)
+            self.assertEqual(vds[()].tolist(),
+                             np.concatenate(frames).tolist())
+            self.assertEqual([n for n in fl["/entry/data"] if "nxs" in n],
+                             [])
+
+    def test_failing_rollback(self):
+        # the old dataset cannot be moved back: the error names it, the
+        # temporary dataset is removed
+        original = h5py.Group.move
+
+        def move(grp, source, dest):
+            if source.endswith(".nxsnew") or source.endswith(".nxsold"):
+                raise RuntimeError("busy")
+            return original(grp, source, dest)
+        with patch.object(h5py.Group, "move", autospec=True,
+                          side_effect=move):
+            self.write(
+                "lima2", before=self.create(
+                    "/entry:NXentry/data:NXdata/det01"),
+                h5map=self.second_location({"interpretation": "x"}))
+        self.assertTrue(any("kept as" in m[1] for m in self.errors()))
+        with h5py.File(self.fname, "r") as fl:
+            self.assertIsNone(fl.get("/entry/data/.det01.nxsnew",
+                                     getlink=True))
+            self.assertIsNotNone(fl.get("/entry/data/.det01.nxsold",
+                                        getlink=True))
 
 
 if __name__ == '__main__':

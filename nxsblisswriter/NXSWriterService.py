@@ -433,9 +433,16 @@ class ScanWriter(threading.Thread):
                 if nxsfl is not None:
                     nxsfl.close()
             except Exception as e:
+                self.error = True
                 with self.error_lock:
                     self.errors.append(str(e))
                 self._streams.error("NXSWriterService::error %s" % str(e))
+            # plugin streams which are not written or incomplete
+            plugin_errors = getattr(nxsfl, "plugin_errors", None)
+            if isinstance(plugin_errors, list) and plugin_errors:
+                self.error = True
+                with self.error_lock:
+                    self.errors.extend(plugin_errors)
             self.running = False
 
 

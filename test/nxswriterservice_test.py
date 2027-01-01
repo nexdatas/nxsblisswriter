@@ -481,6 +481,53 @@ class NXSWriterServiceTest(unittest.TestCase):
             svc.join_scans(stop=True)
             self.assertEqual(calls[-1].get("plugin_writers"), expected)
 
+    def test_save_scan_close_and_plugin_errors(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        class FakeFile(object):
+            plugin_errors = ["the plugin streams lima2 are not written"]
+            read_errors = []
+
+            def write_init_snapshot(self):
+                pass
+
+            def prepareChannels(self):
+                pass
+
+            def write_scan_points(self):
+                raise NXSWriterServiceModule.EndOfStream("end")
+
+            def updateVDS(self):
+                pass
+
+            def write_final_snapshot(self):
+                pass
+
+            def close(self):
+                raise RuntimeError("root close failed")
+
+        orig = NXSWriterServiceModule.create_nexus_file
+        NXSWriterServiceModule.create_nexus_file = \
+            lambda *args, **kwargs: FakeFile()
+        self.addCleanup(
+            setattr, NXSWriterServiceModule, "create_nexus_file", orig)
+        ds = MockDataStore()
+        svc = NXSWriterService(
+            self._NXSWriterServiceTest__url, "__all__", 0, datastore=ds)
+        ds.scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_save.nxs"})
+        svc._NXSWriterService__running = True
+        self.assertTrue(svc.save_scan("scankey"))
+        # the scan writer finished before its errors are collected
+        for sw in list(svc._NXSWriterService__sws.values()):
+            sw.join()
+            self.assertTrue(sw.error)
+        svc.join_scans(stop=True)
+        errors = svc.errors()
+        self.assertIn("root close failed", errors)
+        self.assertIn("the plugin streams lima2 are not written", errors)
+
 
 if __name__ == '__main__':
     unittest.main()
