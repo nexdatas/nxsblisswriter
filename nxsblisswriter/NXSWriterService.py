@@ -119,6 +119,9 @@ class NXSWriterService:
         self.__error_lock = threading.Lock()
         #: (:obj:`dict`<:obj:`str`, :class:`ScanWriter`>) scan writers
         self.__sws = {}
+        #: (:obj:`list`<:class:`ScanWriter`>) stopped scan writers which
+        #:    still close their files
+        self.__closing = []
         #: (:obj:`bool`) use the scan number as serialno by default
         self.__serialno_from_scan_number = serialno_from_scan_number
         #: (:obj:`bool`) streams of other plugins written by their writers
@@ -243,14 +246,18 @@ class NXSWriterService:
         self.__write_scan(key, scan)
         return True
 
-    def join_scans(self, stop=False):
+    def join_scans(self, stop=False, timeout=None):
         """ join scans  which are stopped
 
         Writers which still close their files, e.g. wait for another scan
-        of the file, are joined later, or with the stop flag waited for.
+        of the file, are joined later, or with the stop flag waited for,
+        at most the timeout, then they are joined later.
 
         :param stop: stop all scans flag
         :type stop: :obj:`bool`
+        :param timeout: time in seconds to wait for the stopped writers,
+                        None for no limit
+        :type timeout: :obj:`float`
         """
         stopped = []
         with self.__sws_lock:
@@ -261,9 +268,22 @@ class NXSWriterService:
                     sw.running = False
                 if not sw.running and (stop or not sw.is_alive()):
                     stopped.append(self.__sws.pop(key))
+            stopped.extend(self.__closing)
+            self.__closing = []
+        end = None if timeout is None else time.monotonic() + timeout
         for sw in stopped:
             # its last errors are added when the file is closed
-            sw.join()
+            if end is not None:
+                sw.join(max(0, end - time.monotonic()))
+            else:
+                # the writers which still close their files not waited for
+                # without the stop flag
+                sw.join(None if stop else 0)
+            if sw.is_alive():
+                # e.g. its plugin writers still write
+                with self.__sws_lock:
+                    self.__closing.append(sw)
+                continue
             if sw.error:
                 with self.__error_lock:
                     self.__errors.extend(sw.errors[:])
@@ -277,16 +297,23 @@ class NXSWriterService:
             status = "is RUNNING" if self.__running else "is STOPPED"
         return "NXSBlissWriter %s" % status
 
-    def stop(self):
+    def stop(self, timeout=None):
         """ stop writer service
+
+        :param timeout: time in seconds to wait for the scan writers, which
+            are joined later, e.g. by :meth:`errors`, None for no limit
+        :type timeout: :obj:`float`
         """
         self.__running = False
-        self.join_scans(stop=True)
+        self.join_scans(stop=True, timeout=timeout)
 
     def errors(self):
         """ list of errors
         """
         errors = []
+        if self.__closing:
+            # the errors of the stopped writers which have finished
+            self.join_scans()
         with self.__error_lock:
             errors = self.__errors[:]
         return errors

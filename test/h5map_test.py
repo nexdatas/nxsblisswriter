@@ -1832,6 +1832,12 @@ class PluginWriterTest(unittest.TestCase):
         self.assertEqual(plugin_writer_plugins(["none"]), [])
         self.assertEqual(plugin_writer_plugins(["None", " "]), [])
         self.assertEqual(plugin_writer_plugins("none"), [])
+        # separated by commas or spaces, without duplicates
+        self.assertEqual(plugin_writer_plugins("lima2,lima"),
+                         ["lima2", "lima"])
+        self.assertEqual(plugin_writer_plugins(["lima2, lima", "x lima2"]),
+                         ["lima2", "lima", "x"])
+        self.assertEqual(plugin_writer_plugins("none, "), [])
 
     def test_plugin_writers_list(self):
         # a plugin which is not in the list: written natively
@@ -2063,6 +2069,40 @@ class PluginWriterTest(unittest.TestCase):
         with h5py.File(self.fname, "r") as fl:
             self.assertEqual(fl["/entry/instrument/det01"].shape,
                              (1, 2, 2))
+
+    def test_target_taken_with_further_location(self):
+        # the soft link at a further location is not left to the other
+        # object
+        def close(nxfl):
+            root = nxfl._NXSFile__mfile.root()
+            inst = root.get_group("entry").get_group("instrument")
+            nxfl.create_field(inst, "det01", "uint16", shape=[1, 2, 2])
+            nxfl.close()
+            nxfls.append(nxfl)
+        nxfls = []
+        self.write("lima2", h5map=self.second_location(), close=close)
+        self.assertTrue(any("/entry/data/det01 removed" in e
+                            for e in nxfls[0].plugin_errors))
+        with h5py.File(self.fname, "r") as fl:
+            self.assertIsNone(fl.get("/entry/data/det01", getlink=True))
+            self.assertEqual(fl["/entry/instrument/det01"].shape,
+                             (1, 2, 2))
+
+    def test_taken_copy(self):
+        nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
+        with h5py.File(self.fname, "w") as fl:
+            fl.create_dataset("/entry/det/data", data=[1, 2])
+            fl.create_dataset("/entry/data/xml", data=[0])
+            fl["/entry/data/link"] = h5py.SoftLink("../det/data")
+            fl["/entry/data/other"] = h5py.SoftLink("/entry/data/xml")
+            for name in ("link", "xml", "other"):
+                nxfl.remove_taken_copy(
+                    fl, {"h5path": "/entry/data/" + name, "key": "det01",
+                         "source": "/entry/det/data"})
+            self.assertIsNone(fl.get("/entry/data/link", getlink=True))
+            self.assertIsNotNone(fl.get("/entry/data/xml"))
+            self.assertIsNotNone(fl.get("/entry/data/other", getlink=True))
+        self.assertEqual(len(nxfl.plugin_errors), 3)
 
     def test_transient_read_failure(self):
         # a short redis error: the channel is read again, nothing lost
@@ -2663,6 +2703,15 @@ class PluginWriterTest(unittest.TestCase):
             {"_ll_index": 0, "_ll_eos": False, "_hl_index": 0,
              "_hl_eos": False})
 
+    def test_real_cursor_state(self):
+        # the restored attributes are the whole position of the cursor of
+        # the installed blissdata, i.e. no other index or flag
+        cursor = NXSFileModule.Cursor(MagicMock())
+        self.assertEqual(
+            set(name for name, value in vars(cursor).items()
+                if isinstance(value, (bool, int))),
+            set(NXSFileModule.CURSOR_POSITION))
+
     def test_vds_plugin_data_not_read(self):
         # the frames of virtual datasets are not needed
         nxfl = create_nexus_file(FakeScan(
@@ -2810,6 +2859,119 @@ class PluginWriterTest(unittest.TestCase):
         with access.exclusive("f", scans[0]):
             order.append("again")
         self.assertEqual(order[-1], "again")
+
+    def test_new_scan_waits_shortly(self):
+        # a new scan waits for the waiting plugin writers at most
+        # ENTER_WAIT_TIME, then its data is read
+        scans = [NXSFile(FakeScan({}), self.fname, self.streams)
+                 for _ in range(3)]
+        access = NXSFileModule.FileAccess()
+        access.enter("f", scans[0])
+        access.enter("f", scans[1])
+        waiting, go = threading.Event(), threading.Event()
+        order = []
+
+        def plugins():
+            with access.exclusive("f", scans[0], waiting.set):
+                order.append("plugins")
+        thread = threading.Thread(target=plugins, daemon=True)
+        thread.start()
+        self.assertTrue(waiting.wait(10))
+        start = time.monotonic()
+        with patch.object(NXSFileModule, "ENTER_WAIT_TIME", 0.3):
+            access.enter("f", scans[2])
+        self.assertGreater(time.monotonic() - start, 0.2)
+        self.assertLess(time.monotonic() - start, 5)
+        order.append("third")
+        # the plugin writers wait for both scans
+        access.leave("f", scans[1])
+        time.sleep(0.1)
+        self.assertEqual(order, ["third"])
+        access.leave("f", scans[2])
+        thread.join(10)
+        self.assertEqual(order, ["third", "plugins"])
+        go.set()
+
+    def test_gc_without_lock(self):
+        # a full garbage collection does not block the other scans
+        scans = [NXSFile(FakeScan({}), self.fname, self.streams)
+                 for _ in range(2)]
+        access = NXSFileModule.FileAccess()
+        access.enter("f", scans[0])
+        access.enter("f", scans[1])
+        locked = []
+        condition = access._FileAccess__condition
+
+        def other():
+            # another scan, i.e. another thread
+            free = condition.acquire(timeout=0.5)
+            locked.append(not free)
+            if free:
+                condition.release()
+
+        def collect():
+            thread = threading.Thread(target=other)
+            thread.start()
+            thread.join(10)
+            access.leave("f", scans[1])
+        with patch.object(NXSFileModule.gc, "collect", side_effect=collect):
+            with access.exclusive("f", scans[0]):
+                pass
+        self.assertEqual(locked, [False])
+
+    def test_open_retries_when_stopped(self):
+        # no delays of the retries when the service is stopped
+        NXSFileModule.nexus.create_file(
+            self.fname, h5cpp.file.AccessFlags.TRUNCATE).close()
+        nxfl = NXSFile(FakeScan({}), pathlib.Path(self.fname), self.streams)
+        nxfl.stopping = lambda: True
+        opener = MagicMock(side_effect=[RuntimeError("locked"), "file"])
+        with patch.object(NXSFileModule, "is_locked", return_value=True), \
+                patch.object(NXSFileModule, "PLUGIN_OPEN_DELAY", 5):
+            start = time.monotonic()
+            self.assertEqual(nxfl.retry_open(opener), "file")
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertEqual(opener.call_count, 2)
+
+    def test_bad_snapshot_item(self):
+        # one bad item does not stop the next ones
+        written = []
+
+        def write(nxfl, root, item, default):
+            written.append(item["name"])
+            if item["name"] in ("a", "c"):
+                raise RuntimeError("bad item")
+        snapshot = {"a": {"name": "a", "strategy": "INIT"},
+                    "b": {"name": "b", "strategy": "INIT"},
+                    "c": {"name": "c", "strategy": "FINAL"},
+                    "d": {"name": "d", "strategy": "FINAL"}}
+        nxfl = create_nexus_file(
+            self.scan(h5map=self.det_h5map(), streams={},
+                      snapshot=snapshot), self.streams)
+        with patch.object(NXSFile, "write_snapshot_item", autospec=True,
+                          side_effect=write), \
+                patch.object(NXSFile, "skip_snapshot_item",
+                             return_value=False):
+            nxfl.write_init_snapshot()
+            nxfl.write_final_snapshot()
+        nxfl.close()
+        self.assertEqual(written, ["a", "b", "c", "d"])
+        self.assertEqual(
+            len([m for m in self.errors() if "bad item" in m[1]]), 2)
+
+    def test_prepare_error_not_hidden(self):
+        nxfl = create_nexus_file(
+            self.scan(h5map=self.det_h5map(), streams={}), self.streams)
+        with patch.object(NXSFile, "prepare_h5map_channels",
+                          side_effect=RuntimeError("prepare failed")), \
+                patch.object(NXSFile, "write_deferred_init",
+                             side_effect=RuntimeError("deferred failed")):
+            with self.assertRaises(RuntimeError) as cm:
+                nxfl.prepareChannels()
+        nxfl.close()
+        self.assertEqual(str(cm.exception), "prepare failed")
+        self.assertTrue(any("deferred failed" in m[1]
+                            for m in self.errors()))
 
     def test_waiting_scan_stopped(self):
         # a scan which waits for the plugin writers of another scan: not

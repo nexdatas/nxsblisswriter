@@ -21,6 +21,7 @@
 #
 import unittest
 import sys
+import threading
 import time
 
 from blissdata.redis_engine.scan import ScanState
@@ -414,7 +415,7 @@ class NXSWriterServiceTest(unittest.TestCase):
             def is_alive(self):
                 return self.running
 
-            def join(self):
+            def join(self, timeout=None):
                 self.joined = True
 
         running, stopped = Writer(True), Writer(False)
@@ -429,6 +430,44 @@ class NXSWriterServiceTest(unittest.TestCase):
         self.assertEqual(sws, {})
         self.assertTrue(running.joined)
         self.assertFalse(running.running)
+
+    # join_scans test
+    # \brief It tests that stop waits for the writers at most the timeout
+    def test_stop_with_timeout(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        svc, ds = self.__service()
+        sws = svc._NXSWriterService__sws
+        done = threading.Event()
+
+        class Writer(threading.Thread):
+
+            def __init__(self):
+                threading.Thread.__init__(self, daemon=True)
+                self.running = True
+                self.stopping = False
+                self.error = True
+                self.errors = ["plugin streams not written"]
+
+            def run(self):
+                # e.g. the plugin writers still write
+                done.wait(10)
+
+        writer = Writer()
+        writer.start()
+        sws["slow"] = writer
+        start = time.monotonic()
+        svc.stop(0.2)
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertTrue(writer.stopping)
+        self.assertEqual(sws, {})
+        self.assertEqual(svc.errors(), [])
+        done.set()
+        writer.join(10)
+        # the errors of the writer when it has finished
+        self.assertEqual(svc.errors(), ["plugin streams not written"])
+        self.assertEqual(svc.errors(), ["plugin streams not written"])
 
     # SaveScan test
     # \brief It tests that serialno_from_scan_number reaches the file

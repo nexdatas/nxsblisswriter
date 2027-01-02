@@ -24,6 +24,10 @@ from tango.server import device_property
 
 from .NXSWriterService import NXSWriterService as NWS
 
+#: (:obj:`float`) time in seconds the Stop command waits for the scan
+#:    writers, within the default timeout of tango clients
+STOP_TIMEOUT = 2.0
+
 __all__ = ["NXSBlissWriter"]
 
 
@@ -201,7 +205,9 @@ class NXSBlissWriter(Device):
     )
     @DebugIt()
     def Stop(self):
-        self.nxs_writer_service.stop()
+        # within the client timeout: the scan writers which still close
+        # their files are joined later
+        self.nxs_writer_service.stop(STOP_TIMEOUT)
         self.thread.join()
         self.set_state(DevState.OFF)
 
@@ -226,3 +232,5 @@ class NXSBlissWriter(Device):
     def delete_device(self):
         """Destructs the attributes and properties of the NXSBlissWriter."""
         self.Stop()
+        # the files closed before the server exits
+        self.nxs_writer_service.stop()

@@ -184,6 +184,11 @@ STOP_WAIT_TIME = 10.0
 #:    scans of a file, e.g. for a scan which does not end
 EXCLUSIVE_WAIT_TIME = 3600.0
 
+#: (:obj:`float`) time in seconds a new scan of a file waits for the plugin
+#:    writers of a closed scan which wait for the other scans; then it opens
+#:    the file, i.e. its data does not expire in redis
+ENTER_WAIT_TIME = 30.0
+
 #: (:obj:`int`) retries of opening an existing file, e.g. for the plugin
 #:    writers
 PLUGIN_OPEN_RETRIES = 5
@@ -247,7 +252,8 @@ class FileAccess(object):
 
     def enter(self, path, owner, stopping=None):
         """ waits for the plugin writers before the file is opened, also
-        for the ones which wait for the other scans of the file
+        for the ones which wait for the other scans of the file, but for
+        them at most :data:`ENTER_WAIT_TIME`
 
         :param path: file path
         :type path: :obj:`str`
@@ -258,7 +264,9 @@ class FileAccess(object):
         :type stopping: `callable`
         """
         with self.__condition:
-            while path in self.__exclusive or self.__pending.get(path):
+            last = time.monotonic() + ENTER_WAIT_TIME
+            while path in self.__exclusive or (
+                    self.__pending.get(path) and time.monotonic() < last):
                 if stopping is not None and stopping():
                     raise TimeoutError(
                         "the file is used by the plugin writers of another "
@@ -297,9 +305,12 @@ class FileAccess(object):
         with self.__condition:
             self.__remove(path, owner)
             self.__condition.notify_all()
-            if self.__remove(path):
-                # e.g. not closed objects of a failed scan
-                gc.collect()
+            users = bool(self.__remove(path))
+        if users:
+            # e.g. not closed objects of a failed scan, without blocking
+            # the other scans
+            gc.collect()
+        with self.__condition:
             if self.__remove(path) and waiting is not None:
                 waiting()
             self.__pending[path] = self.__pending.get(path, 0) + 1
@@ -340,7 +351,8 @@ def plugin_writer_plugins(plugin_writers):
     """ provides the plugins of streams written by their plugin writers
 
     :param plugin_writers: True for :data:`PLUGIN_WRITERS`, a list of
-        plugins, ``*`` for all plugins, False, empty or ``none`` for none
+        plugins, also separated by commas or spaces, ``*`` for all plugins,
+        False, empty or ``none`` for none
     :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
     :returns: plugins
     :rtype: :obj:`list` <:obj:`str`>
@@ -351,11 +363,14 @@ def plugin_writer_plugins(plugin_writers):
         return []
     if isinstance(plugin_writers, str):
         plugin_writers = [plugin_writers]
-    # none or an empty string, e.g. of a tango property, which cannot be
-    # empty
-    return [str(pl).strip() for pl in plugin_writers
-            if pl and str(pl).strip() and
-            str(pl).strip().lower() != "none"]
+    plugins = []
+    for pls in plugin_writers:
+        # e.g. lima2,lima of a tango property
+        for pl in str(pls or "").replace(",", " ").split():
+            # none, e.g. of a tango property, which cannot be empty
+            if pl.lower() != "none" and pl not in plugins:
+                plugins.append(pl)
+    return plugins
 
 
 def plugin_writer_class(stream, streams=None, errors=None):
@@ -910,7 +925,8 @@ class NXSFile:
             try:
                 return opener()
             except Exception as e:
-                if not is_locked(str(self.__fpath.absolute())):
+                if not is_locked(str(self.__fpath.absolute())) or (
+                        self.stopping is not None and self.stopping()):
                     # once more, as the lock could be released just now
                     break
                 self._streams.warn(
@@ -1216,10 +1232,6 @@ class NXSFile:
                         self._streams.error(
                             "NXSFile::write_init_snapshot() %s %s %s %s"
                             % (ds, strategy, item, str(e)))
-                        break
-            else:
-                continue
-            break
         self.create_datasource_links(["INIT"])
 
     def prepareChannels(self):
@@ -1230,11 +1242,20 @@ class NXSFile:
                 self.prepare_h5map_channels()
             else:
                 self.prepare_xml_channels()
-        finally:
-            # the channels of the prepared streams, not of an earlier read
+        except Exception:
             self.__dict__.pop("channels", None)
             self.__dict__.pop("labels", None)
-            self.write_deferred_init()
+            try:
+                self.write_deferred_init()
+            except Exception as e:
+                # the error of prepareChannels is raised
+                self._streams.error(
+                    "NXSFile::write_deferred_init() - %s" % str(e))
+            raise
+        # the channels of the prepared streams, not of an earlier read
+        self.__dict__.pop("channels", None)
+        self.__dict__.pop("labels", None)
+        self.write_deferred_init()
 
     def prepare_xml_channels(self):
         """ prepare cursors of the channels of the XML configuration
@@ -1834,6 +1855,8 @@ class NXSFile:
                 self.remove_plugin_links()
                 return
             nodes = {}
+            # streams not written as their paths are taken
+            taken = set()
             with fl:
                 for key, pw in self.__pwriters.items():
                     try:
@@ -1849,6 +1872,9 @@ class NXSFile:
                             "NXSFile::write_plugin_streams() - %s exists, "
                             "the %s stream of its plugin writer is not "
                             "written" % (pw["h5path"], key))
+                        # the writer cannot be closed without writing at
+                        # the path: it is released
+                        taken.add(key)
                         continue
                     try:
                         pw["writer"].flush(fl)
@@ -1881,6 +1907,9 @@ class NXSFile:
                 for copy in self.__pcopies:
                     # one broken location does not stop the other ones
                     try:
+                        if copy["key"] in taken:
+                            self.remove_taken_copy(fl, copy)
+                            continue
                         self.write_plugin_copy(
                             fl, copy, nodes.get(copy["key"]))
                     except Exception as e:
@@ -2030,6 +2059,29 @@ class NXSFile:
                 "NXSFile::remove_plugin_links() - %s removed: their plugin "
                 "streams have no data"
                 % ", ".join(p for p in paths if p not in left))
+
+    def remove_taken_copy(self, fl, copy):
+        """ removes a further location of a plugin stream whose path is
+        taken by another object, i.e. a soft link to it, an existing
+        dataset stays without data
+
+        :param fl: h5py file
+        :type fl: :class:`h5py.File`
+        :param copy: location with its attributes
+        :type copy: :obj:`dict` <:obj:`str`, `any`>
+        """
+        path = copy["h5path"]
+        link = fl.get(path, getlink=True)
+        if isinstance(link, h5py.SoftLink) and \
+                self.link_path(path, link.path) == copy["source"]:
+            del fl[path]
+            self.plugin_error(
+                "NXSFile::write_plugin_streams() - %s removed: %s of %s "
+                "is another object" % (path, copy["source"], copy["key"]))
+        elif link is not None:
+            self.plugin_error(
+                "NXSFile::write_plugin_streams() - %s has no data of %s: "
+                "%s is another object" % (path, copy["key"], copy["source"]))
 
     def write_plugin_copy(self, fl, copy, node):
         """ writes a further location of a plugin stream: a virtual
@@ -2701,7 +2753,9 @@ class NXSFile:
     @classmethod
     def view_data(cls, view):
         """ provides the data of a view without the points which have
-        expired in redis, as reading them again does not help
+        expired in redis, as reading them again does not help; the
+        ``nb_expired`` events of a blissdata view are at its start, i.e.
+        they are counted in its length
 
         :param view: stream view
         :type view: :class:`blissdata.streams.BaseView`
@@ -2869,10 +2923,6 @@ class NXSFile:
                         self._streams.error(
                             "NXSFile::write_final_snapshot() %s %s %s %s"
                             % (ds, strategy, item, str(e)))
-                        break
-            else:
-                continue
-            break
         self.create_datasource_links(["STEP", "FINAL"])
         self.create_stream_copies()
         ddesc = si.get("datadesc") or {}
