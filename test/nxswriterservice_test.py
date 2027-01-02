@@ -570,9 +570,9 @@ class NXSWriterServiceTest(unittest.TestCase):
         NXSWriterServiceModule.create_nexus_file = create_nexus_file
         self.addCleanup(
             setattr, NXSWriterServiceModule, "create_nexus_file", orig)
-        for kwargs, expected in [({}, "separate"),
-                                 ({"plugin_file": "same-if-free"},
-                                  "same-if-free")]:
+        for kwargs, expected in [({}, "auto"),
+                                 ({"plugin_file": "separate"},
+                                  "separate")]:
             ds = MockDataStore()
             svc = NXSWriterService(
                 self._NXSWriterServiceTest__url, "__all__", 0, datastore=ds,

@@ -51,7 +51,7 @@ class NXSWriterService:
                  vmaps_shape_plugins=None, vds_plugins=None,
                  server=None, datastore=None, requested_scans_only=False,
                  serialno_from_scan_number=False, plugin_writers=True,
-                 plugin_file="separate"):
+                 plugin_file="auto"):
         """ constructor
 
         :param redis_url: blissdata redis url
@@ -89,7 +89,7 @@ class NXSWriterService:
                                plugins, ``*`` for all plugins
         :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
         :param plugin_file: mode of the file of the plugin writers:
-                            ``separate`` or ``same-if-free``
+                            ``auto`` or ``separate``
         :type plugin_file: :obj:`str`
         """
         #: (:class:`StreamSet` or :class:`tango.LatestDeviceImpl`) stream set
@@ -341,7 +341,7 @@ class ScanWriter(threading.Thread):
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
                  serialno_from_scan_number=False, plugin_writers=True,
-                 plugin_file="separate"):
+                 plugin_file="auto"):
         """ constructor
 
         :param scan: blissdata redis url

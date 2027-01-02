@@ -70,17 +70,16 @@ class NXSBlissWriter(Device):
         PluginWriters
             - plugins of streams without the native writing, e.g. lima2,
               written by the writers of their blissdata plugins
-              (blissdata >= 2.5) after the scan into
-              <name>_<scan number>_plugins.h5, linked by the nexus file,
+              (blissdata >= 2.5), see PluginFile,
               * for all plugins, none for no plugins; a writer which
               buffers its data, i.e. not only frame references, keeps it
               in memory until the end of the scan
             - Type:'DevVarStringArray'
         PluginFile
-            - file of the plugin writers: separate, i.e. a file of their
-              own linked by the nexus file, or same-if-free, i.e. their
-              data copied into the nexus file after the scan if no other
-              scan has it open
+            - file of the plugin writers: auto, i.e. the nexus file if
+              h5py and pninexus share the HDF5 library, otherwise as
+              separate, or separate, i.e. a file of their own linked by
+              the nexus file
             - Type:'DevString'
     """
 
@@ -150,8 +149,7 @@ class NXSBlissWriter(Device):
         default_value=["lima2"],
         doc="plugins of streams without the native writing, e.g. lima2, "
         "written by the writers of their blissdata plugins "
-        "(blissdata >= 2.5) after the scan into "
-        "<name>_<scan number>_plugins.h5, linked by the nexus file, "
+        "(blissdata >= 2.5), see PluginFile, "
         "* for all plugins, none for no plugins; a writer which buffers "
         "its data, i.e. not only frame references, keeps it in memory "
         "until the end of the scan"
@@ -159,11 +157,10 @@ class NXSBlissWriter(Device):
 
     PluginFile = device_property(
         dtype='DevString',
-        default_value="separate",
-        doc="file of the plugin writers: separate, i.e. a file of their "
-        "own linked by the nexus file, or same-if-free, i.e. their data "
-        "copied into the nexus file after the scan if no other scan has "
-        "it open"
+        default_value="auto",
+        doc="file of the plugin writers: auto, i.e. the nexus file if h5py "
+        "and pninexus share the HDF5 library, otherwise as separate, or "
+        "separate, i.e. a file of their own linked by the nexus file"
     )
     # ----------
     # Attributes
@@ -194,7 +191,7 @@ class NXSBlissWriter(Device):
             requested_scans_only=self.SaveRequestedScansOnly,
             serialno_from_scan_number=self.SerialNoFromScanNumber,
             plugin_writers=list(self.PluginWriters or []),
-            plugin_file=self.PluginFile or "separate"
+            plugin_file=self.PluginFile or "auto"
         )
         self.Start()
 
