@@ -2968,6 +2968,58 @@ class PluginWriterTest(unittest.TestCase):
             self.assertTrue(NXSFileModule.hdf5_threadsafe())
         self.assertEqual(check.call_count, 1)
 
+    def test_superblock_error_raised_once(self):
+        # "superblock" is not a lock error
+        nxfl = NXSFile(FakeScan({}), pathlib.Path(self.fname), self.streams)
+        opener = MagicMock(side_effect=OSError(
+            "Unable to synchronously open file (unable to read superblock)"))
+        with patch.object(NXSFileModule, "is_locked", return_value=False):
+            self.assertRaises(OSError, nxfl.retry_open, opener)
+        self.assertEqual(opener.call_count, 1)
+
+    def test_failed_reads_after_scan_end(self):
+        # after the end of the scan at most END_READ_TIME, i.e. the file is
+        # closed
+        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2)]
+        for ended, errors in ((True, 1), (False, 0)):
+            with self.subTest(ended=ended):
+                if os.path.exists(self.fname):
+                    os.remove(self.fname)
+                with broken_reads(2, 60), \
+                        patch.object(NXSFileModule, "END_READ_TIME", 0), \
+                        patch.object(NXSFile, "scan_ended",
+                                     return_value=ended):
+                    nxfl = create_nexus_file(FakeScan(
+                        {"filename": self.fname,
+                         "datadesc": self.plugin_channels()},
+                        {"det01": FakeFlakyStream(
+                            frames * 2, dtype="uint16", shape=(2, 2),
+                            plugin="lima2"),
+                         "mot01": FakeStream([np.array([0.0, 0.5])])}),
+                        self.streams)
+                    nxfl.prepareChannels()
+                    ends = 0
+                    for _ in range(6):
+                        nxfl._NXSFile__last_write_time = 0
+                        try:
+                            nxfl.write_scan_points()
+                        except EndOfStream:
+                            ends += 1
+                            break
+                    nxfl.close()
+                self.assertEqual(ends, errors)
+                self.assertEqual(len(nxfl.read_errors), errors)
+
+    def test_scan_ended(self):
+        from blissdata.redis_engine.scan import ScanState
+        scan = FakeScan({})
+        nxfl = NXSFile(scan, self.fname, self.streams)
+        self.assertFalse(nxfl.scan_ended())
+        scan.state = ScanState.STARTED
+        self.assertFalse(nxfl.scan_ended())
+        scan.state = ScanState.STOPPED
+        self.assertTrue(nxfl.scan_ended())
+
     def test_open_error_raised_once(self):
         # a file which is not locked: opened once
         nxfl = NXSFile(FakeScan({}), pathlib.Path(self.fname), self.streams)

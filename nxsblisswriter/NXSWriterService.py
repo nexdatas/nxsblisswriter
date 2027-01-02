@@ -152,8 +152,9 @@ class NXSWriterService:
         :rtype: :obj:`object`
         """
         self.__running = True
-        self.__error = False
-        self.__errors = []
+        with self.__error_lock:
+            self.__error = False
+            self.__errors = []
         self.__loop = object()
         return self.__loop
 
@@ -181,7 +182,9 @@ class NXSWriterService:
             self.__error = True
             with self.__error_lock:
                 self.__errors.append(str(e))
-            self.__running = False
+            if self.__loop is loop:
+                # not a loop of a later start
+                self.__running = False
             return
 
         # a loop of a previous start ends, e.g. after a stop
@@ -490,7 +493,6 @@ class ScanWriter(threading.Thread):
 
             if nxsfl is None:
                 return
-            nxsfl.stopping = lambda: self.stopping
 
             self._streams.info(
                 "NXSWriterService::write_scan INIT: %s" % self._scan.number)

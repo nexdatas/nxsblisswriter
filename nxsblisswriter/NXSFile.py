@@ -36,7 +36,10 @@ import json
 import os
 
 # from blissdata.redis_engine.store import DataStore
-# from blissdata.redis_engine.scan import ScanState
+try:
+    from blissdata.redis_engine.scan import ScanState
+except ImportError:
+    ScanState = None
 try:
     # blissdata >= 2 (blissdata.redis_engine.exceptions is removed in 3)
     from blissdata.exceptions import EndOfStream, IndexNoMoreThereError
@@ -160,6 +163,11 @@ BROKEN_READS = 10
 #:    after which the channel is not read any more, e.g. so that frames of
 #:    detector files written later are read
 BROKEN_READ_TIME = 120.0
+
+#: (:obj:`float`) time in seconds of failed reads of a channel in a row
+#:    after the end of the scan, after which it is not read any more, i.e.
+#:    the file is closed
+END_READ_TIME = 30.0
 
 #: (:obj:`float`) delay in seconds of repeated reads of the last references
 REF_RETRY_DELAY = 0.2
@@ -935,7 +943,8 @@ class NXSFile:
             except Exception as e:
                 # a lock error, also of a lock of another host, e.g. on
                 # GPFS or NFS, which is not in /proc/locks
-                if "lock" not in str(e).lower() and not is_locked(fname):
+                if not re.search(r"\block", str(e).lower()) and \
+                        not is_locked(fname):
                     # e.g. a damaged or read-only file
                     raise
                 if self.stopping is not None and self.stopping():
@@ -2963,16 +2972,17 @@ class NXSFile:
     def check_references(cls, view):
         """ gets the references of a view, e.g. of lima-like streams, whose
         errors can be temporary, before the plugin writer takes the view: it
-        could have taken a part of it before an error; a view with expired
-        references is not given to the writer, i.e. it does not stop it
+        could have taken a part of it before an error; with expired
+        references the writer gets no more views, as writers expect views
+        without gaps, and its dataset is reported as incomplete
 
         :param view: stream view
         :type view: :class:`blissdata.streams.BaseView`
         """
         references = getattr(view, "get_references", None)
         if references is not None:
-            # expired references raise IndexNoMoreThereError: the view is
-            # skipped, the writer gets the next ones
+            # expired references raise IndexNoMoreThereError: no more views
+            # to the writer, see write_scan_points
             references()
 
     def points_expired(self, label, number):
@@ -3041,10 +3051,23 @@ class NXSFile:
         except AttributeError:
             return None
 
+    def scan_ended(self):
+        """ checks if the scan is stopped, e.g. ended
+
+        :returns: if the scan is stopped
+        :rtype: :obj:`bool`
+        """
+        try:
+            return ScanState is not None and \
+                self.__scan.state >= ScanState.STOPPED
+        except Exception:
+            return False
+
     def read_failed(self, label, error, cursor=None, position=None):
         """ handles a failed read of a channel: the same data is read again,
         and the channel not any more after :data:`BROKEN_READS` failures in
-        a row during :data:`BROKEN_READ_TIME`, or for a stream of a broken or
+        a row during :data:`BROKEN_READ_TIME` (:data:`END_READ_TIME` after
+        the end of the scan), or for a stream of a broken or
         missing plugin; for a cursor which cannot be moved back, the view is
         read again, or the channel may miss points
 
@@ -3082,8 +3105,9 @@ class NXSFile:
             self._streams.error(
                 "NXSFile::write_scan_points() - %s" % message)
             self.__read_errors.append(message)
+        limit = END_READ_TIME if self.scan_ended() else BROKEN_READ_TIME
         if not broken and (count < BROKEN_READS
-                           or duration < BROKEN_READ_TIME):
+                           or duration < min(limit, BROKEN_READ_TIME)):
             if count <= BROKEN_READS or not count % BROKEN_READS:
                 self._streams.warn(
                     "NXSFile::write_scan_points() - %s cannot be read, "

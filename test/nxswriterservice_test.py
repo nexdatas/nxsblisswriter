@@ -537,6 +537,24 @@ class NXSWriterServiceTest(unittest.TestCase):
         self.assertFalse(second.is_alive())
 
     # start test
+    # \brief It tests that a failing datastore of an old loop does not stop
+    #         the service
+    def test_datastore_failure_of_old_loop(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        svc, ds = self.__service()
+        old = svc.begin()
+        svc.begin()
+
+        def failing():
+            raise RuntimeError("redis")
+        svc._NXSWriterService__get_datastore = failing
+        svc.start(old)
+        self.assertTrue(svc.is_running())
+        self.assertIn("redis", svc.errors())
+
+    # start test
     # \brief It tests that a stop before the loop thread runs is kept
     def test_stop_before_loop(self):
         fun = sys._getframe().f_code.co_name
@@ -813,8 +831,13 @@ class NXSWriterServiceTest(unittest.TestCase):
                 raise RuntimeError("root close failed")
 
         orig = NXSWriterServiceModule.create_nexus_file
-        NXSWriterServiceModule.create_nexus_file = \
-            lambda *args, **kwargs: FakeFile()
+
+        def create(*args, **kwargs):
+            # as create_nexus_file, with the stopping flag of the writer
+            fl = FakeFile()
+            fl.stopping = kwargs.get("stopping")
+            return fl
+        NXSWriterServiceModule.create_nexus_file = create
         self.addCleanup(
             setattr, NXSWriterServiceModule, "create_nexus_file", orig)
         ds = MockDataStore()
