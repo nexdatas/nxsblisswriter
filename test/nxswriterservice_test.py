@@ -470,6 +470,19 @@ class NXSWriterServiceTest(unittest.TestCase):
         self.assertEqual(svc.errors(), ["plugin streams not written"])
         self.assertEqual(svc.errors(), ["plugin streams not written"])
 
+    # write_scan test
+    # \brief It tests that no writer is started after stop
+    def test_no_writer_after_stop(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        svc, ds = self.__service()
+        svc._NXSWriterService__running = False
+        scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_after_stop.nxs"})
+        self.assertFalse(svc._NXSWriterService__write_scan("key", scan))
+        self.assertEqual(svc._NXSWriterService__sws, {})
+
     # ScanWriter test
     # \brief It tests that a writer stopped before it runs does not write
     def test_writer_stopped_before_run(self):

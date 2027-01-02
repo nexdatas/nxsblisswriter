@@ -2871,13 +2871,14 @@ class PluginWriterTest(unittest.TestCase):
         access.enter("f", scans[1])
         waiting = threading.Event()
         order = []
+        warned = []
 
         def plugins():
             with access.exclusive("f", scans[0], waiting.set):
                 order.append("plugins")
 
         def fourth():
-            access.enter("f", scans[3])
+            access.enter("f", scans[3], waiting=lambda: warned.append(1))
             order.append("fourth")
             access.leave("f", scans[3])
         with patch.object(NXSFileModule, "ENTER_WAIT_TIME", 0.2):
@@ -2897,6 +2898,90 @@ class PluginWriterTest(unittest.TestCase):
             thread.join(10)
             other.join(10)
         self.assertEqual(order, ["plugins", "fourth"])
+        # the waiting scan logged once
+        self.assertEqual(warned, [1])
+
+    def test_reused_weakref_address(self):
+        # a scan opened after the closed one: not taken for it, also if its
+        # weakref gets the address of the freed one
+        for _ in range(20):
+            scans = [NXSFile(FakeScan({}), self.fname, self.streams)
+                     for _ in range(3)]
+            access = NXSFileModule.FileAccess()
+            access.enter("f", scans[0])
+            access.enter("f", scans[1])
+            waiting, go = threading.Event(), threading.Event()
+
+            def plugins():
+                with access.exclusive("f", scans[0], waiting.set):
+                    go.wait(10)
+            thread = threading.Thread(target=plugins, daemon=True)
+            thread.start()
+            self.assertTrue(waiting.wait(10))
+            # one after another, i.e. the freed weakref of scan 1 before the
+            # weakref of scan 3
+            with access._FileAccess__condition, \
+                    patch.object(NXSFileModule, "ENTER_WAIT_TIME", 0):
+                access.leave("f", scans[1])
+                access.enter("f", scans[2])
+            deadline = time.monotonic() + 5
+            while not access._FileAccess__ready.get("f") and \
+                    time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(access._FileAccess__ready.get("f"))
+            access.leave("f", scans[2])
+            go.set()
+            thread.join(10)
+
+    def test_dangling_relative_parent_link(self):
+        # the normalised target group is created, not a group named '..'
+        with h5py.File(self.fname, "w") as fl:
+            fl.create_group("/entry/instrument")
+            fl["/entry/instrument/det"] = h5py.SoftLink("../data/det")
+            fl["/entry/instrument/sub"] = h5py.SoftLink("subreal")
+            NXSFile.create_h5py_groups(
+                fl, ["entry", "instrument", "det", "image"])
+            NXSFile.create_h5py_groups(
+                fl, ["entry", "instrument", "sub", "image"])
+            self.assertIsInstance(fl.get("/entry/data/det"), h5py.Group)
+            self.assertNotIn("..", fl["/entry/instrument"])
+            self.assertIsInstance(fl.get("/entry/instrument/subreal"),
+                                  h5py.Group)
+            self.assertIsInstance(fl.get("/entry/instrument/sub"),
+                                  h5py.Group)
+
+    def test_dropped_writers_released(self):
+        # the writers which are not closed, e.g. on a timeout
+        nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
+        open_writer, closed_writer = MagicMock(), MagicMock()
+        nxfl._NXSFile__pwriters = {
+            "a": {"writer": open_writer},
+            "b": {"writer": closed_writer, "closed": True}}
+        nxfl.drop_writers()
+        open_writer.discard.assert_called_once_with()
+        closed_writer.discard.assert_not_called()
+        self.assertEqual(nxfl._NXSFile__pwriters, {})
+
+    def test_stopped_service_releases_writers(self):
+        # the writers of a scan which waits too long are released
+        frames = np.zeros((1, 2, 2), dtype="uint16")
+        hung = NXSFile(FakeScan({}), self.fname, self.streams)
+        NXSFileModule.FILE_ACCESS.enter(os.path.realpath(self.fname), hung)
+        released = []
+
+        def close(nxfl):
+            nxfl.stopping = lambda: True
+            with patch.object(NXSFileModule, "STOP_WAIT_TIME", 0.2), \
+                    patch.object(NXSFile, "release_writer", autospec=True,
+                                 side_effect=lambda n, pw: released.append(
+                                     pw["h5path"])):
+                nxfl.close()
+        try:
+            self.write("lima2", close=close, frames=[frames])
+        finally:
+            NXSFileModule.FILE_ACCESS.leave(
+                os.path.realpath(self.fname), hung)
+        self.assertEqual(released, ["/entry/instrument/det01"])
 
     def test_waiting_log_without_lock(self):
         # the log of the waiting writers does not block the other scans
@@ -3306,8 +3391,9 @@ class PluginWriterTest(unittest.TestCase):
         # an error of the references before the writer takes the view
         frames = [np.zeros((2, 2, 2), dtype="uint16"),
                   np.ones((1, 2, 2), dtype="uint16")]
-        for error, number in ((ConnectionError("server"), 3),
-                              (NXSFileModule.IndexNoMoreThereError("x"), 1)):
+        for error, number, lost in (
+                (ConnectionError("server"), 3, 0),
+                (NXSFileModule.IndexNoMoreThereError("x"), 1, 1)):
             with self.subTest(error=error):
                 FakePluginWriter.created = []
                 errors = [error] * number
@@ -3329,9 +3415,13 @@ class PluginWriterTest(unittest.TestCase):
                 nxfl = self.datadesc_scan(
                     {"c1": self.plugin_channels()["c1"]},
                     {"det01": stream}, passes=20)
-                self.assertEqual(nxfl.read_errors, [])
+                # expired references: the view skipped, a scan error, the
+                # writer gets the next views
+                self.assertEqual(len(nxfl.read_errors), lost)
                 # each view once
-                self.assertEqual(len(FakePluginWriter.created[0].data), 2)
+                self.assertEqual(len(FakePluginWriter.created[0].data),
+                                 2 - lost)
+                self.assertEqual(nxfl.plugin_errors, [])
                 os.remove(self.fname)
 
     def test_reference_stream_errors(self):

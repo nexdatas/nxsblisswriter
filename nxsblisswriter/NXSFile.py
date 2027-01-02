@@ -185,8 +185,12 @@ STOP_WAIT_TIME = 10.0
 EXCLUSIVE_WAIT_TIME = 3600.0
 
 #: (:obj:`float`) time in seconds a new scan of a file waits for the plugin
-#:    writers of a closed scan which wait for the other scans; then it opens
-#:    the file, i.e. its data does not expire in redis
+#:    writers of a closed scan while the scans which had the file open when
+#:    they started waiting are open; then it opens the file, i.e. its data
+#:    does not expire in redis.  When those scans are closed, new scans wait
+#:    until the plugin writers have written, i.e. for the scans which have
+#:    opened the file meanwhile, at most :data:`EXCLUSIVE_WAIT_TIME`, so that
+#:    overlapping scans do not delay the plugin writers for ever
 ENTER_WAIT_TIME = 30.0
 
 #: (:obj:`int`) retries of opening an existing file, e.g. for the plugin
@@ -254,7 +258,7 @@ class FileAccess(object):
             self.__users.pop(path, None)
         return users
 
-    def enter(self, path, owner, stopping=None):
+    def enter(self, path, owner, stopping=None, waiting=None):
         """ waits for the plugin writers before the file is opened, also
         for the ones which wait for the other scans of the file: at most
         :data:`ENTER_WAIT_TIME` while the scans which had the file open when
@@ -267,17 +271,33 @@ class FileAccess(object):
         :param stopping: provides if the service is stopped, then the file
                          is not opened
         :type stopping: `callable`
+        :param waiting: called once, outside the lock, if the scan waits
+                        for plugin writers which wait for other scans
+        :type waiting: `callable`
         """
-        with self.__condition:
-            last = time.monotonic() + ENTER_WAIT_TIME
-            while path in self.__exclusive or self.__ready.get(path) or (
-                    self.__pending.get(path) and time.monotonic() < last):
-                if stopping is not None and stopping():
-                    raise TimeoutError(
-                        "the file is used by the plugin writers of another "
-                        "scan and the service is stopped")
-                self.__condition.wait(0.5)
-            self.__users.setdefault(path, []).append(weakref.ref(owner))
+        warned = False
+        while True:
+            with self.__condition:
+                last = time.monotonic() + ENTER_WAIT_TIME
+                while path in self.__exclusive or self.__ready.get(path) or (
+                        self.__pending.get(path) and
+                        time.monotonic() < last):
+                    if stopping is not None and stopping():
+                        raise TimeoutError(
+                            "the file is used by the plugin writers of "
+                            "another scan and the service is stopped")
+                    if not warned and waiting is not None and \
+                            self.__ready.get(path) and \
+                            path not in self.__exclusive:
+                        break
+                    self.__condition.wait(0.5)
+                else:
+                    self.__users.setdefault(path, []).append(
+                        weakref.ref(owner))
+                    return
+            warned = True
+            # not in the lock, e.g. a slow log
+            waiting()
 
     def leave(self, path, owner):
         """ the file is closed
@@ -319,8 +339,9 @@ class FileAccess(object):
             # the other scans
             gc.collect()
         with self.__condition:
-            # the scans which have the file open now
-            before = set(id(ref) for ref in self.__remove(path))
+            # the scans which have the file open now, as the weakref
+            # objects: the ids of freed ones could be reused
+            before = list(self.__remove(path))
         if before and waiting is not None:
             # not in the lock, e.g. a slow log
             waiting()
@@ -331,8 +352,9 @@ class FileAccess(object):
                 end = None
                 last = time.monotonic() + EXCLUSIVE_WAIT_TIME
                 while path in self.__exclusive or self.__remove(path):
-                    if not ready and not before.intersection(
-                            id(ref) for ref in self.__remove(path)):
+                    if not ready and not any(
+                            ref is old for ref in self.__remove(path)
+                            for old in before):
                         # no new scans, i.e. only the ones which have
                         # started since are waited for
                         ready = True
@@ -929,7 +951,11 @@ class NXSFile:
         path = os.path.realpath(str(self.__fpath))
         FILE_ACCESS.enter(
             path, self,
-            lambda: self.stopping is not None and self.stopping())
+            lambda: self.stopping is not None and self.stopping(),
+            lambda: self._streams.warn(
+                "NXSFile::open_h5cpp_file() - %s waits for the plugin "
+                "writers of another scan, which wait for the other scans "
+                "of the file" % self.__fpath))
         try:
             self.__mfile = opener()
         except Exception:
@@ -1866,8 +1892,7 @@ class NXSFile:
                 self._streams.error(
                     "NXSFile::write_plugin_streams() - the soft links %s "
                     "point to no data" % ", ".join(links))
-            self.__pwriters = {}
-            self.__pcopies = []
+            self.drop_writers()
 
     def write_plugin_file(self):
         """ writes the streams of the plugin writers into the file, which is
@@ -1914,6 +1939,7 @@ class NXSFile:
                             "the data can be incomplete: %s"
                             % (key, pw["h5path"], str(e)))
                     try:
+                        pw["closed"] = True
                         node = pw["writer"].close(fl)
                     except Exception as e:
                         self.plugin_error(
@@ -1959,8 +1985,7 @@ class NXSFile:
                             "NXSFile::write_plugin_streams() - soft links "
                             "to %s: %s" % (", ".join(missing), str(e)))
         finally:
-            self.__pwriters = {}
-            self.__pcopies = []
+            self.drop_writers()
 
     def plugin_error(self, message, warning=False):
         """ logs an error of the plugin streams, reported as a scan error
@@ -2089,6 +2114,16 @@ class NXSFile:
                 "NXSFile::remove_plugin_links() - %s removed: their plugin "
                 "streams have no data"
                 % ", ".join(p for p in paths if p not in left))
+
+    def drop_writers(self):
+        """ drops the plugin writers and their further locations, the ones
+        which are not closed are released
+        """
+        for pw in self.__pwriters.values():
+            if not pw.get("closed"):
+                self.release_writer(pw)
+        self.__pwriters = {}
+        self.__pcopies = []
 
     def release_writer(self, pw):
         """ releases a plugin writer which is not closed, e.g. its buffered
@@ -2335,9 +2370,8 @@ class NXSFile:
             target = grp.get(name)
             if target is None and isinstance(link, h5py.SoftLink):
                 # a dangling soft link: its target group is created
-                path = link.path if link.path.startswith("/") else \
-                    "%s/%s" % (grp.name.rstrip("/"), link.path)
-                target = fl.require_group(path)
+                target = fl.require_group(cls.link_path(
+                    "%s/%s" % (grp.name.rstrip("/"), name), link.path))
                 if nxclass and "NX_class" not in target.attrs:
                     target.attrs["NX_class"] = nxclass
             if not isinstance(target, h5py.Group):
@@ -2846,18 +2880,17 @@ class NXSFile:
     def check_references(cls, view):
         """ gets the references of a view, e.g. of lima-like streams, whose
         errors can be temporary, before the plugin writer takes the view: it
-        could have taken a part of it before an error
+        could have taken a part of it before an error; a view with expired
+        references is not given to the writer, i.e. it does not stop it
 
         :param view: stream view
         :type view: :class:`blissdata.streams.BaseView`
         """
         references = getattr(view, "get_references", None)
         if references is not None:
-            try:
-                references()
-            except IndexNoMoreThereError:
-                # not temporary, an error of the plugin writer
-                pass
+            # expired references raise IndexNoMoreThereError: the view is
+            # skipped, the writer gets the next ones
+            references()
 
     def points_expired(self, label, number):
         """ counts points which have expired in redis before they are read
@@ -3900,8 +3933,7 @@ class NXSFile:
                 self._streams.error(
                     "NXSFile::close() - the soft links %s point to no data"
                     % ", ".join(links))
-            self.__pwriters = {}
-            self.__pcopies = []
+            self.drop_writers()
             FILE_ACCESS.leave(os.path.realpath(str(self.__fpath)), self)
             raise
         self.__mfile = None

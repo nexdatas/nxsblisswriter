@@ -194,6 +194,13 @@ class NXSWriterService:
         """
         self.join_scans()
         with self.__sws_lock:
+            if not self.__running:
+                # e.g. stopped after the scan has arrived: join_scans of
+                # stop has taken the writers in this lock
+                self._streams.warn(
+                    "NXSWriterService::write_scan %s refused: the service "
+                    "is stopped" % key)
+                return False
             if key in self.__written_keys:
                 return False
             self.__written_keys.append(key)
