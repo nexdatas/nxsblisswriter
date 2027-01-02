@@ -196,7 +196,8 @@ PLUGIN_OPEN_DELAY = 0.5
 
 
 def is_locked(fname):
-    """ checks if a file is locked by HDF5 of another program
+    """ checks if a file is locked by HDF5 of another program, i.e. not by
+    this process
 
     :param fname: file name
     :type fname: :obj:`str`
@@ -214,7 +215,15 @@ def is_locked(fname):
         return False
     inode = "%02x:%02x:%d" % (os.major(st.st_dev), os.minor(st.st_dev),
                               st.st_ino)
-    return any(inode in line.split() for line in lines)
+    pid = str(os.getpid())
+    for line in lines:
+        fields = line.split()
+        if inode in fields:
+            index = fields.index(inode)
+            # not a lock of this process, e.g. of the plugin writers
+            if index < 1 or fields[index - 1] != pid:
+                return True
+    return False
 
 
 def hdf5_libraries():
@@ -236,8 +245,9 @@ def hdf5_libraries():
             os.path.basename(path)))
 
 
-#: (:class:`threading.Lock`) lock of the checks of the HDF5 library
-SHARED_HDF5_LOCK = threading.Lock()
+#: (:class:`threading.RLock`) lock of the checks of the HDF5 library, also
+#:    taken again by the probe of a shared library
+SHARED_HDF5_LOCK = threading.RLock()
 
 #: (:obj:`bool`) the loaded HDF5 library is thread-safe, None if unknown
 HDF5_THREADSAFE = None
@@ -293,8 +303,6 @@ def shared_hdf5():
     :rtype: :obj:`bool`
     """
     global SHARED_HDF5
-    # checked before the lock of the probe
-    hdf5_threadsafe()
     with SHARED_HDF5_LOCK:
         if SHARED_HDF5 is None:
             SHARED_HDF5 = probe_shared_hdf5()

@@ -193,7 +193,8 @@ class NXSWriterService:
                     )
                 except NoScanAvailable:
                     continue
-                if self.__requested_scans_only:
+                if self.__requested_scans_only or self.__loop is not loop:
+                    # e.g. a loop of a previous start
                     continue
                 scan = self.__datastore.load_scan(key)
                 if self.__session in ["__all__", scan.session]:
@@ -248,6 +249,7 @@ class NXSWriterService:
                 plugin_writers=self.__plugin_writers,
                 plugin_file=self.__plugin_file,
             )
+            sw.key = key
             self.__sws[key] = sw
             sw.start()
         return True
@@ -325,6 +327,14 @@ class NXSWriterService:
                 with self.__sws_lock:
                     self.__closing.append(sw)
                 continue
+            if getattr(sw, "skipped", False):
+                # no file: the scan is not written yet
+                with self.__sws_lock:
+                    if sw.key in self.__written_keys:
+                        self.__written_keys.remove(sw.key)
+                self._streams.info(
+                    "NXSWriterService::join_scans %s not written: stopped "
+                    "before the scan was prepared" % sw.key)
             if sw.error:
                 with self.__error_lock:
                     self.__errors.extend(sw.errors[:])
@@ -438,6 +448,10 @@ class ScanWriter(threading.Thread):
         self.errors = []
         #: (:class:`threading.Lock`) threading lock
         self.error_lock = threading.Lock()
+        #: (:obj:`str`) blissdata scan key
+        self.key = None
+        #: (:obj:`bool`) stopped before the file is created
+        self.skipped = False
 
     def run(self):
         """ write scan data
@@ -450,7 +464,8 @@ class ScanWriter(threading.Thread):
                 time.sleep(self.__point_sleep_time)
                 self._scan.update()
             if not self.running:
-                # stopped before the file is created
+                # stopped before the file is created: can be written again
+                self.skipped = True
                 return
             if not saving_requested(self._scan.info):
                 self._streams.info(

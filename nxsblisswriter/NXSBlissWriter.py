@@ -30,9 +30,6 @@ from .NXSWriterService import NXSWriterService as NWS
 #:    clients
 STOP_TIMEOUT = 2.0
 
-#: (:obj:`float`) time in seconds the device waits for the scan writers
-#:    when it is deleted, e.g. by Init or at the server exit
-DELETE_TIMEOUT = 120.0
 
 __all__ = ["NXSBlissWriter"]
 
@@ -231,6 +228,10 @@ class NXSBlissWriter(Device):
         loop = self.nxs_writer_service.begin()
         self.thread = threading.Thread(
             target=self.nxs_writer_service.start, args=(loop,))
+        # also the loops of previous Starts, which end when they get their
+        # next scan
+        self.threads = [th for th in getattr(self, "threads", [])
+                        if th.is_alive()] + [self.thread]
         self.thread.start()
         self.set_state(DevState.ON)
 
@@ -243,7 +244,8 @@ class NXSBlissWriter(Device):
         # later
         end = time.monotonic() + STOP_TIMEOUT
         self.nxs_writer_service.stop(STOP_TIMEOUT)
-        self.thread.join(max(0.0, end - time.monotonic()))
+        for thread in getattr(self, "threads", None) or [self.thread]:
+            thread.join(max(0.0, end - time.monotonic()))
         self.set_state(DevState.OFF)
 
     @command(
@@ -266,13 +268,12 @@ class NXSBlissWriter(Device):
 
     def delete_device(self):
         """Destructs the attributes and properties of the NXSBlissWriter."""
+        # within the client timeout, e.g. of Init: the scan writers which
+        # still close their files finish in the background, also at the
+        # server exit, as their threads are not daemon threads
         self.Stop()
-        # the files closed before the server exits, but not for ever
-        end = time.monotonic() + DELETE_TIMEOUT
-        self.nxs_writer_service.stop(DELETE_TIMEOUT)
-        self.thread.join(max(0.0, end - time.monotonic()))
         closing = self.nxs_writer_service.closing_writers()
         if closing:
-            self.error_stream(
+            self.warn_stream(
                 "NXSBlissWriter::delete_device() - %s scan writers still "
-                "close their files" % closing)
+                "close their files in the background" % closing)

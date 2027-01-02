@@ -21,12 +21,14 @@
 #
 import base64
 import copy
+import io
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -2922,6 +2924,41 @@ class PluginWriterTest(unittest.TestCase):
         with h5py.File(self.fname, "r") as fl:
             self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
+
+    def test_shared_hdf5_not_patched(self):
+        # the checks of the module, without patches, do not block
+        results = []
+        with patch.object(NXSFileModule, "SHARED_HDF5", None), \
+                patch.object(NXSFileModule, "HDF5_THREADSAFE", None):
+            thread = threading.Thread(
+                target=lambda: results.append(self.original_shared_hdf5()),
+                daemon=True)
+            thread.start()
+            thread.join(30)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(results, [NXSFileModule.probe_shared_hdf5()])
+
+    def test_own_locks(self):
+        # the locks of this process are not a reason for retries
+        with h5py.File(self.fname, "w"):
+            pass
+        st = os.stat(self.fname)
+        inode = "%02x:%02x:%d" % (os.major(st.st_dev), os.minor(st.st_dev),
+                                  st.st_ino)
+        original = open
+
+        def locks(pid):
+            def opened(name, *args, **kwargs):
+                if name == "/proc/locks":
+                    return io.StringIO(
+                        "1: FLOCK  ADVISORY  WRITE %s %s 0 EOF\n"
+                        % (pid, inode))
+                return original(name, *args, **kwargs)
+            return opened
+        with patch("builtins.open", side_effect=locks(os.getpid())):
+            self.assertFalse(NXSFileModule.is_locked(self.fname))
+        with patch("builtins.open", side_effect=locks(1)):
+            self.assertTrue(NXSFileModule.is_locked(self.fname))
 
     def test_threadsafe_checked_once(self):
         with patch.object(NXSFileModule, "HDF5_THREADSAFE", None), \

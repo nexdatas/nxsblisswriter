@@ -571,28 +571,90 @@ class NXSWriterServiceTest(unittest.TestCase):
         device.thread.join(10)
 
     # delete_device test
-    # \brief It tests that delete_device waits at most DELETE_TIMEOUT
+    # \brief It tests that delete_device does not wait for the writers
     def test_delete_device_time(self):
         fun = sys._getframe().f_code.co_name
         print("Run: %s.%s() " % (self.__class__.__name__, fun))
 
         import nxsblisswriter.NXSBlissWriter as NXSBlissWriterModule
         device = MagicMock()
-        done = threading.Event()
-        device.thread = threading.Thread(target=done.wait, args=(10,))
-        device.thread.start()
         device.nxs_writer_service.closing_writers.return_value = 1
-        orig = NXSBlissWriterModule.DELETE_TIMEOUT
-        NXSBlissWriterModule.DELETE_TIMEOUT = 0.3
-        self.addCleanup(setattr, NXSBlissWriterModule, "DELETE_TIMEOUT", orig)
         start = time.monotonic()
         NXSBlissWriterModule.NXSBlissWriter.delete_device(device)
-        self.assertLess(time.monotonic() - start, 3)
-        device.nxs_writer_service.stop.assert_called_once_with(0.3)
-        self.assertIn("still close their files",
-                      device.error_stream.call_args[0][0])
-        done.set()
-        device.thread.join(10)
+        self.assertLess(time.monotonic() - start, 1)
+        device.Stop.assert_called_once_with()
+        self.assertIn("in the background",
+                      device.warn_stream.call_args[0][0])
+
+    # Stop test
+    # \brief It tests that Stop joins the loops of all Starts
+    def test_stop_joins_all_loops(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        import nxsblisswriter.NXSBlissWriter as NXSBlissWriterModule
+        device = MagicMock()
+        device.threads = [threading.Thread(target=time.sleep, args=(0.3,))
+                          for _ in range(2)]
+        device.thread = device.threads[-1]
+        for thread in device.threads:
+            thread.start()
+        NXSBlissWriterModule.NXSBlissWriter.Stop(device)
+        self.assertFalse(any(th.is_alive() for th in device.threads))
+
+    # start test
+    # \brief It tests that a loop of a previous start writes no scan
+    def test_previous_loop_writes_no_scan(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        svc, ds = self.__service()
+        ds.service = None
+        ds.scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_previous.nxs"})
+        calls = []
+
+        def next_scan(since=None, timeout=None):
+            calls.append(1)
+            if len(calls) == 1:
+                # a new Start while the loop waits for the next scan
+                svc.begin()
+                return 1, "scankey"
+            raise NXSWriterServiceModule.NoScanAvailable()
+        ds.get_next_scan = next_scan
+        svc.start(svc.begin())
+        self.assertEqual(ds.loaded_keys, [])
+        self.assertEqual(svc._NXSWriterService__sws, {})
+
+    # save_scan test
+    # \brief It tests that a scan stopped before it is prepared can be
+    #         written again
+    def test_scan_stopped_before_prepared(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        svc, ds = self.__service()
+        scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_unprepared.nxs"})
+        scan.state = ScanState.CREATED
+        ds.scan = scan
+        svc._NXSWriterService__running = True
+        self.assertTrue(svc.save_scan("scankey"))
+        self.assertIn("scankey", svc._NXSWriterService__written_keys)
+        svc.stop(5)
+        self.assertNotIn("scankey", svc._NXSWriterService__written_keys)
+        # written after a new start
+        created = []
+        orig = NXSWriterServiceModule.create_nexus_file
+        NXSWriterServiceModule.create_nexus_file = \
+            lambda *args, **kwargs: created.append(args)
+        self.addCleanup(
+            setattr, NXSWriterServiceModule, "create_nexus_file", orig)
+        scan.state = ScanState.PREPARED
+        svc._NXSWriterService__running = True
+        self.assertTrue(svc.save_scan("scankey"))
+        svc.join_scans(stop=True)
+        self.assertEqual(len(created), 1)
 
     # Stop test
     # \brief It tests that Stop waits at most STOP_TIMEOUT
