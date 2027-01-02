@@ -317,39 +317,61 @@ class H5MapFileTest(unittest.TestCase):
                     "attributes": {"NX_class": "NXentry"},
                     "children": {
                         "title": "ascan mot01 0 1 2 0.1",
-                        "counts": [1, 2, 3],
-                        "energy": {"type": "dataset", "value": 12.4,
-                                   "attributes": {"units": "keV"}},
-                        "flag": True,
-                        "short": {"type": "inline", "dtype": "int16",
-                                  "value": [1, -2]},
-                        "image": b64(np.arange(4, dtype="<i4").reshape(
-                            2, 2)),
-                        "names": ["a", "bc"],
+                        "collection": {
+                            "type": "group",
+                            "attributes": {"NX_class": "NXcollection"},
+                            "children": {
+                                "counts": [1, 2, 3],
+                                "energy": {"type": "dataset", "value": 12.4,
+                                           "attributes": {"units": "keV"}},
+                                "flag": True,
+                                "short": {"type": "inline",
+                                          "dtype": "int16",
+                                          "value": [1, -2]},
+                                "image": b64(np.arange(
+                                    4, dtype="<i4").reshape(2, 2)),
+                                "names": ["a", "bc"],
+                            },
+                        },
                         "instrument": {
                             "type": "group",
                             "attributes": {"NX_class": "NXinstrument"},
                             "children": {
                                 "mot01": {
-                                    "type": "dataset",
-                                    "value": {"type": "stream",
-                                              "stream": "mot01"},
-                                    "attributes": {"units": "mm"}},
-                                "ct01": {"type": "stream",
-                                         "stream": "ct01"},
+                                    "type": "group",
+                                    "attributes": {
+                                        "NX_class": "NXpositioner"},
+                                    "children": {"value": {
+                                        "type": "dataset",
+                                        "value": {"type": "stream",
+                                                  "stream": "mot01"},
+                                        "attributes": {"units": "mm"}}},
+                                },
+                                "ct01": {
+                                    "type": "group",
+                                    "attributes": {
+                                        "NX_class": "NXdetector"},
+                                    "children": {"data": {
+                                        "type": "dataset",
+                                        "value": {"type": "stream",
+                                                  "stream": "ct01"},
+                                        "attributes": {
+                                            "units": "counts"}}},
+                                },
                             },
                         },
                         "data": {
                             "type": "group",
                             "attributes": {"NX_class": "NXdata",
-                                           "signal": "ct01"},
+                                           "signal": "ct01",
+                                           "axes": ["mot01", "."]},
                             "children": {
                                 "mot01": {"type": "stream",
                                           "stream": "mot01"},
                                 "ct01": {
                                     "type": "soft_link",
                                     "target_path":
-                                    "/entry/instrument/ct01"},
+                                    "/entry/instrument/ct01/data"},
                                 "ext": {"type": "external_link",
                                         "target_file": "other.h5",
                                         "target_path": "/data"},
@@ -383,17 +405,19 @@ class H5MapFileTest(unittest.TestCase):
             self.assertEqual(attr(entry, "NX_class"), "NXentry")
             self.assertEqual(read(root, "/entry/title")[0],
                              "ascan mot01 0 1 2 0.1")
-            self.assertEqual(list(read(root, "/entry/counts")), [1, 2, 3])
-            energy = root.get_dataset("/entry/energy")
+            self.assertEqual(list(read(root, "/entry/collection/counts")),
+                             [1, 2, 3])
+            energy = root.get_dataset("/entry/collection/energy")
             self.assertAlmostEqual(energy.read()[0], 12.4)
             self.assertEqual(attr(energy, "units"), "keV")
-            self.assertEqual(bool(read(root, "/entry/flag")[0]), True)
-            short = root.get_dataset("/entry/short")
+            self.assertEqual(
+                bool(read(root, "/entry/collection/flag")[0]), True)
+            short = root.get_dataset("/entry/collection/short")
             self.assertEqual(list(short.read()), [1, -2])
             self.assertEqual(short.datatype.size, 2)
-            self.assertEqual(read(root, "/entry/image").tolist(),
+            self.assertEqual(read(root, "/entry/collection/image").tolist(),
                              [[0, 1], [2, 3]])
-            self.assertEqual(list(read(root, "/entry/names")),
+            self.assertEqual(list(read(root, "/entry/collection/names")),
                              ["a", "bc"])
             data = entry.get_group("data")
             self.assertEqual(attr(data, "signal"), "ct01")
@@ -401,7 +425,8 @@ class H5MapFileTest(unittest.TestCase):
             self.assertEqual(str(data.links["ext"].type()), "EXTERNAL")
             # stream datasets are created by prepareChannels
             self.assertFalse(
-                entry.get_group("instrument").has_dataset("mot01"))
+                entry.get_group("instrument").get_group(
+                    "mot01").has_dataset("value"))
         finally:
             root.close()
             fl.close()
@@ -429,11 +454,12 @@ class H5MapFileTest(unittest.TestCase):
 
         fl, root = self.open()
         try:
-            mot = root.get_dataset("/entry/instrument/mot01")
+            mot = root.get_dataset("/entry/instrument/mot01/value")
             self.assertEqual(list(mot.read()), [0.0, 0.5, 1.0])
             self.assertEqual(attr(mot, "units"), "mm")
-            self.assertEqual(read(root, "/entry/instrument/ct01").tolist(),
-                             [[1, 2], [3, 4], [5, 6]])
+            self.assertEqual(
+                read(root, "/entry/instrument/ct01/data").tolist(),
+                [[1, 2], [3, 4], [5, 6]])
             # the second location of a stream is a soft link
             data = root.get_group("/entry/data")
             self.assertEqual(str(data.links["mot01"].type()), "SOFT")
@@ -486,7 +512,7 @@ class H5MapFileTest(unittest.TestCase):
             self.assertEqual(attr(x, "transformation_type"),
                              "translation")
             # the first location keeps its attributes
-            mot = root.get_dataset("/entry/instrument/mot01")
+            mot = root.get_dataset("/entry/instrument/mot01/value")
             self.assertEqual(attr(mot, "units"), "mm")
             # locations without own attributes stay soft links
             data = root.get_group("/entry/data")
@@ -509,7 +535,7 @@ class H5MapFileTest(unittest.TestCase):
     def test_string_streams(self):
         h5map = self.h5map()
         entry = h5map["children"]["entry"]["children"]
-        entry["instrument"]["children"]["label"] = {
+        entry["collection"]["children"]["label"] = {
             "type": "stream", "stream": "label"}
         entry["sample"] = {
             "type": "group", "attributes": {"NX_class": "NXsample"},
@@ -539,7 +565,7 @@ class H5MapFileTest(unittest.TestCase):
 
         fl, root = self.open()
         try:
-            label = root.get_dataset("/entry/instrument/label")
+            label = root.get_dataset("/entry/collection/label")
             # an extensible dataset of strings, one per scan point
             self.assertEqual(
                 list(label.dataspace.current_dimensions), [3])
@@ -576,8 +602,8 @@ class H5MapFileTest(unittest.TestCase):
         children["end_time"] = "2026-11-28T10:00:00"
         children["title"] = "changed"
         entry["attributes"]["default"] = "data"
-        del children["counts"]
-        children["instrument"]["children"]["late"] = {
+        del children["collection"]["children"]["counts"]
+        children["collection"]["children"]["late"] = {
             "type": "stream", "stream": "late"}
         scan.info["h5maps"] = {self.fname: h5map}
         nxfl.write_final_snapshot()
@@ -591,9 +617,10 @@ class H5MapFileTest(unittest.TestCase):
             self.assertEqual(attr(root.get_group("entry"), "default"),
                              "data")
             # removed items are kept
-            self.assertEqual(list(read(root, "/entry/counts")), [1, 2, 3])
+            self.assertEqual(list(read(root, "/entry/collection/counts")),
+                             [1, 2, 3])
             self.assertFalse(
-                root.get_group("/entry/instrument").links.exists("late"))
+                root.get_group("/entry/collection").links.exists("late"))
         finally:
             root.close()
             fl.close()
@@ -1238,9 +1265,13 @@ class PluginWriterTest(unittest.TestCase):
         h5map = self.h5map()
         inst = h5map["children"]["entry"]["children"]["instrument"]
         inst["children"]["det01"] = {
-            "type": "dataset",
-            "value": {"type": "stream", "stream": "det01"},
-            "attributes": {"interpretation": "image", "units": "counts"}}
+            "type": "group",
+            "attributes": {"NX_class": "NXdetector"},
+            "children": {"data": {
+                "type": "dataset",
+                "value": {"type": "stream", "stream": "det01"},
+                "attributes": {"interpretation": "image",
+                               "units": "counts"}}}}
         return h5map
 
     def plugin_path(self, index=""):
@@ -1324,20 +1355,20 @@ class PluginWriterTest(unittest.TestCase):
         frames = self.write("lima2")
         self.assertEqual(self.errors(), [])
         writer, = FakePluginWriter.created
-        self.assertEqual(writer.data_path, "/entry/instrument/det01")
+        self.assertEqual(writer.data_path, "/entry/instrument/det01/data")
         self.assertEqual(writer.file_path, self.plugin_path())
         self.assertTrue(writer.flushed)
         with h5py.File(self.fname, "r") as fl:
-            det = fl["/entry/instrument/det01"]
+            det = fl["/entry/instrument/det01/data"]
             self.assertEqual(det[()].tolist(),
                              np.concatenate(frames).tolist())
             # the attributes of the h5map
             self.assertEqual(det.attrs["interpretation"], "image")
             self.assertEqual(det.attrs["units"], "counts")
             # the other streams written by nxsblisswriter
-            self.assertEqual(fl["/entry/instrument/mot01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/mot01/value"][()].tolist(),
                              [0.0, 0.5, 1.0])
-            self.assertEqual(fl["/entry/instrument/ct01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/ct01/data"][()].tolist(),
                              [[1, 2], [3, 4], [5, 6]])
 
     def test_plugin_without_writer(self):
@@ -1359,7 +1390,7 @@ class PluginWriterTest(unittest.TestCase):
                 self.assertEqual(FakePluginWriter.created, [])
                 with h5py.File(self.fname, "r") as fl:
                     self.assertEqual(
-                        fl["/entry/instrument/det01"][()].tolist(),
+                        fl["/entry/instrument/det01/data"][()].tolist(),
                         np.concatenate(frames).tolist())
 
     def test_existing_dataset(self):
@@ -1367,26 +1398,27 @@ class PluginWriterTest(unittest.TestCase):
         def create(nxfl):
             root = nxfl._NXSFile__mfile.root()
             nxfl.create_groupfield(
-                root, ["", "entry", "instrument", "det01"], "uint16",
+                root, ["", "entry:NXentry", "instrument:NXinstrument",
+                       "det01:NXdetector", "data"], "uint16",
                 value=None, shape=[0, 2, 2], chunk=[1, 2, 2])
         frames = self.write("lima2", before=create)
         self.assertEqual(FakePluginWriter.created, [])
         self.assertEqual(self.errors(), [])
         self.assertTrue(any("exists" in m[1] for m in self.streams.messages))
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_string_list_attributes(self):
         h5map = self.det_h5map()
         det = h5map["children"]["entry"]["children"]["instrument"][
-            "children"]["det01"]
+            "children"]["det01"]["children"]["data"]
         det["attributes"] = {"axes": ["y", "x"], "units": "counts",
                              "long_name": "frames"}
         self.write("lima2", h5map=h5map)
         self.assertEqual(self.errors(), [])
         with h5py.File(self.fname, "r") as fl:
-            attrs = fl["/entry/instrument/det01"].attrs
+            attrs = fl["/entry/instrument/det01/data"].attrs
             self.assertEqual([str(a) for a in attrs["axes"]], ["y", "x"])
             self.assertEqual(attrs["units"], "counts")
             self.assertEqual(attrs["long_name"], "frames")
@@ -1417,7 +1449,7 @@ class PluginWriterTest(unittest.TestCase):
         writer, = FakePluginWriter.created
         self.assertTrue(writer.flushed)
         with h5py.File(self.plugin_path(), "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_further_locations(self):
@@ -1440,27 +1472,44 @@ class PluginWriterTest(unittest.TestCase):
             self.assertEqual(vds[()].tolist(),
                              np.concatenate(frames).tolist())
             self.assertEqual(fl["/entry/data/frames"].shape, (3, 2, 2))
-            for name in ("instrument/det01", "data/det01", "data/frames"):
+            for name in ("instrument/det01/data", "data/det01",
+                         "data/frames"):
                 self.assertPluginLink(fl, "/entry/" + name)
         with h5py.File(self.plugin_path(), "r") as fl:
             # without attributes: a soft link
             link = fl.get("/entry/data/frames", getlink=True)
             self.assertIsInstance(link, h5py.SoftLink)
-            self.assertEqual(link.path, "/entry/instrument/det01")
+            self.assertEqual(link.path, "/entry/instrument/det01/data")
 
     def test_failing_flush(self):
         frames = self.write("noflush")
         self.assertTrue(any("flush" in m[1] for m in self.errors()))
         # close is called also after a failing flush
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
+
+    @classmethod
+    def nxdata_snapshot(cls, channels, snapshot=None):
+        """ the signal of the NXdata group of the channels, as a FINAL
+        snapshot item, i.e. when the group exists, as in NeXus """
+        snapshot = dict(snapshot or {})
+        names = [ch["nexus_path"].rsplit("/", 1)[-1].split(":")[0]
+                 for ch in channels.values()
+                 if ch.get("nexus_path", "").startswith(
+                     "/entry:NXentry/data:NXdata/")]
+        if names and "nxdata_signal" not in snapshot:
+            snapshot["nxdata_signal"] = {
+                "value": names[0], "dtype": "string", "strategy": "FINAL",
+                "nexus_path": "/entry:NXentry/data:NXdata@signal"}
+        return snapshot
 
     def write_datadesc(self, channels, before=None, filename=None):
         """ writes a scan with channel descriptions, without h5map """
         frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2),
                   np.arange(8, 12, dtype="uint16").reshape(1, 2, 2)]
-        info = {"filename": filename or self.fname, "datadesc": channels}
+        info = {"filename": filename or self.fname, "datadesc": channels,
+                "snapshot": self.nxdata_snapshot(channels)}
         streams = {"det01": FakeStream(frames, dtype="uint16",
                                        shape=(2, 2), plugin="lima2")}
         nxfl = create_nexus_file(FakeScan(info, streams), self.streams)
@@ -1483,7 +1532,7 @@ class PluginWriterTest(unittest.TestCase):
         return {
             "c1": {"label": "det01", "name": "det01",
                    "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
-                   "det01", "units": "counts"},
+                   "det01:NXdetector/data", "units": "counts"},
             "c2": dict({"label": "det01", "name": "det01b",
                         "nexus_path": "/entry:NXentry/data:NXdata/det01"},
                        **(attrs or {}))}
@@ -1510,17 +1559,17 @@ class PluginWriterTest(unittest.TestCase):
         with h5py.File(self.plugin_path(), "r") as fl:
             link = fl.get("/entry/data/det01", getlink=True)
             self.assertIsInstance(link, h5py.SoftLink)
-            self.assertEqual(link.path, "/entry/instrument/det01")
+            self.assertEqual(link.path, "/entry/instrument/det01/data")
 
     def test_same_label_existing_first(self):
         # the first location exists: the stream is written natively
         frames = self.write_datadesc(
             self.channels(),
             before=self.create("/entry:NXentry/instrument:NXinstrument/"
-                               "det01"))
+                               "det01:NXdetector/data"))
         self.assertEqual(FakePluginWriter.created, [])
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              frames)
             self.assertEqual(fl["/entry/data/det01"][()].tolist(), frames)
 
@@ -1545,7 +1594,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertEqual(os.path.realpath(writer.file_path),
                          os.path.realpath(self.plugin_path()))
         with h5py.File(self.fname, "r") as fl:
-            self.assertIn("/entry/instrument/det01", fl)
+            self.assertIn("/entry/instrument/det01/data", fl)
 
     def test_final_h5map(self):
         # h5map changes at the end of the scan: no warning for the plugin
@@ -1555,17 +1604,18 @@ class PluginWriterTest(unittest.TestCase):
             h5map = copy.deepcopy(scan.info["h5maps"][self.fname])
             scan.info["h5maps"][self.fname] = h5map
             inst = h5map["children"]["entry"]["children"]["instrument"]
-            inst["children"]["det01"]["attributes"] = {
+            inst["children"]["det01"]["children"]["data"]["attributes"] = {
                 "interpretation": "spectrum", "units": "counts"}
-            inst["children"]["end_reason"] = "SUCCESS"
+            h5map["children"]["entry"]["children"]["collection"][
+                "children"]["end_reason"] = "SUCCESS"
         self.write("lima2", final=final)
         self.assertEqual(self.errors(), [])
         self.assertFalse(any("added after the scan start" in m[1]
                              for m in self.streams.messages))
         with h5py.File(self.fname, "r") as fl:
-            det = fl["/entry/instrument/det01"]
+            det = fl["/entry/instrument/det01/data"]
             self.assertEqual(det.attrs["interpretation"], "spectrum")
-            self.assertEqual(fl["/entry/instrument/end_reason"][()],
+            self.assertEqual(fl["/entry/collection/end_reason"][()],
                              b"SUCCESS")
 
     def test_h5py_value(self):
@@ -1592,7 +1642,7 @@ class PluginWriterTest(unittest.TestCase):
         info = {"filename": self.fname, "datadesc": {
             "c1": {"label": "det01", "name": "det01",
                    "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
-                   "det01", "units": "counts"},
+                   "det01:NXdetector/data", "units": "counts"},
             "c2": {"label": "det01", "name": "det01b",
                    "nexus_path": "/entry:NXentry/data:NXdata/det01",
                    "interpretation": "image"}}}
@@ -1612,7 +1662,7 @@ class PluginWriterTest(unittest.TestCase):
              if "create_file_structure" not in m[1]], [])
         self.assertEqual(len(FakePluginWriter.created), 1)
         with h5py.File(self.fname, "r") as fl:
-            det = fl["/entry/instrument/det01"]
+            det = fl["/entry/instrument/det01/data"]
             self.assertEqual(det[()].tolist(),
                              np.concatenate(frames).tolist())
             self.assertEqual(det.attrs["units"], "counts")
@@ -1662,9 +1712,10 @@ class PluginWriterTest(unittest.TestCase):
         # a dangling soft link at the path: written by nxsblisswriter
         def link(nxfl):
             root = nxfl._NXSFile__mfile.root()
-            inst = root.get_group("entry").get_group("instrument")
+            det = root.get_group("entry").get_group(
+                "instrument").get_group("det01")
             h5cpp.node.link(target=h5cpp.Path("/entry/missing"),
-                            link_base=inst, link_path=h5cpp.Path("det01"))
+                            link_base=det, link_path=h5cpp.Path("data"))
         self.write("lima2", before=link)
         self.assertEqual(FakePluginWriter.created, [])
         self.assertTrue(any("exists" in m[1] for m in self.streams.messages))
@@ -1690,10 +1741,10 @@ class PluginWriterTest(unittest.TestCase):
         # a writer without data: an empty dataset, i.e. no link to nothing
         self.write("lima2", h5map=self.second_location(), frames=[])
         with h5py.File(self.fname, "r") as fl:
-            for path in ("/entry/instrument/det01", "/entry/data/det01"):
+            for path in ("/entry/instrument/det01/data", "/entry/data/det01"):
                 self.assertEqual(fl[path].shape, (0, 2, 2))
             self.assertEqual(
-                fl["/entry/instrument/det01"].attrs["units"], "counts")
+                fl["/entry/instrument/det01/data"].attrs["units"], "counts")
         self.assertTrue(any("no data" in m[1] for m in self.streams.messages))
         self.assertEqual(self.errors(), [])
 
@@ -1721,11 +1772,11 @@ class PluginWriterTest(unittest.TestCase):
         self.write("linked")
         self.assertEqual(self.errors(), [])
         with h5py.File(self.plugin_path(), "r") as fl:
-            link = fl.get("/entry/instrument/det01", getlink=True)
+            link = fl.get("/entry/instrument/det01/data", getlink=True)
             self.assertIsInstance(link, h5py.SoftLink)
         with h5py.File(self.fname, "r") as fl:
-            self.assertPluginLink(fl, "/entry/instrument/det01")
-            self.assertEqual(fl["/entry/instrument/det01"][()], b"title")
+            self.assertPluginLink(fl, "/entry/instrument/det01/data")
+            self.assertEqual(fl["/entry/instrument/det01/data"][()], b"title")
 
     def test_broken_location_continues(self):
         # one broken further location does not stop the other ones
@@ -1767,9 +1818,9 @@ class PluginWriterTest(unittest.TestCase):
                             for m in self.errors()))
         with h5py.File(self.fname, "r") as fl:
             self.assertIsInstance(
-                fl.get("/entry/instrument/det01", getlink=True),
+                fl.get("/entry/instrument/det01/data", getlink=True),
                 h5py.HardLink)
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_h5cpp_close_failure_links(self):
@@ -1826,7 +1877,7 @@ class PluginWriterTest(unittest.TestCase):
         info = {"filename": self.fname, "datadesc": {
             "c1": {"label": "det01", "name": "det01", "stream": "xyz",
                    "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
-                   "det01"},
+                   "det01:NXdetector/data"},
             "c2": {"label": "mot01", "name": "mot01",
                    "nexus_path": "/entry:NXentry/data:NXdata/mot01"}}}
         streams = {
@@ -1844,7 +1895,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertEqual(FakePluginWriter.created, [])
         with h5py.File(self.fname, "r") as fl:
             # natively as before: an empty dataset
-            self.assertEqual(fl["/entry/instrument/det01"].shape,
+            self.assertEqual(fl["/entry/instrument/det01/data"].shape,
                              (0, 2, 2))
 
     def test_dangling_parent_link(self):
@@ -1876,16 +1927,16 @@ class PluginWriterTest(unittest.TestCase):
             h5map = copy.deepcopy(scan.info["h5maps"][self.fname])
             scan.info["h5maps"][self.fname] = h5map
             inst = h5map["children"]["entry"]["children"]["instrument"]
-            del inst["children"]["det01"]["attributes"]
+            del inst["children"]["det01"]["children"]["data"]["attributes"]
             data = h5map["children"]["entry"]["children"]["data"]
             data["children"]["det01"] = {
                 "type": "soft_link",
-                "target_path": "/entry/instrument/det01"}
+                "target_path": "/entry/instrument/det01/data"}
         self.write("lima2", final=final,
                    h5map=self.second_location({"interpretation": "x"}))
         self.assertEqual(self.errors(), [])
         with h5py.File(self.fname, "r") as fl:
-            det = fl["/entry/instrument/det01"]
+            det = fl["/entry/instrument/det01/data"]
             self.assertEqual(det.attrs["units"], "counts")
             self.assertEqual(fl["/entry/data/det01"].attrs[
                 "interpretation"], "x")
@@ -1914,7 +1965,7 @@ class PluginWriterTest(unittest.TestCase):
         frames = self.write("lima2", plugin_writers=["other"])
         self.assertEqual(FakePluginWriter.created, [])
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
         # all plugins
         os.remove(self.fname)
@@ -1955,13 +2006,12 @@ class PluginWriterTest(unittest.TestCase):
         self.assertTrue(any(m[0] == "warn" and "incomplete" in m[1]
                             for m in self.streams.messages))
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              frames[0].tolist())
 
     def datadesc_scan(self, channels, streams, snapshot=None, passes=5):
-        info = {"filename": self.fname, "datadesc": channels}
-        if snapshot is not None:
-            info["snapshot"] = snapshot
+        info = {"filename": self.fname, "datadesc": channels,
+                "snapshot": self.nxdata_snapshot(channels, snapshot)}
         nxfl = create_nexus_file(FakeScan(info, streams), self.streams)
         # as ScanWriter
         nxfl.write_init_snapshot()
@@ -1988,7 +2038,7 @@ class PluginWriterTest(unittest.TestCase):
                      "det01"},
                     {"label": "det01", "name": "det01",
                      "nexus_path": "/entry:NXentry/instrument:"
-                     "NXinstrument/det01"}]
+                     "NXinstrument/det01:NXdetector/data"}]
                 self.datadesc_scan(
                     {"c%s" % i: chs[i] for i in order},
                     {"det01": FakeStream(frames, dtype="uint16",
@@ -1996,7 +2046,7 @@ class PluginWriterTest(unittest.TestCase):
                 self.assertEqual(len(FakePluginWriter.created), 1)
                 with h5py.File(self.fname, "r") as fl:
                     self.assertEqual(
-                        fl["/entry/instrument/det01"][()].tolist(),
+                        fl["/entry/instrument/det01/data"][()].tolist(),
                         frames[0].tolist())
                     self.assertEqual(fl["/entry/other/det01"].shape,
                                      (0, 2, 2))
@@ -2006,7 +2056,7 @@ class PluginWriterTest(unittest.TestCase):
         self.datadesc_scan(
             {"c1": {"label": "det01", "name": "det01",
                     "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
-                    "det01"},
+                    "det01:NXdetector/data"},
              "c2": {"label": "mot01", "name": "mot01",
                     "nexus_path": "/entry:NXentry/data:NXdata/mot01"}},
             {"det01": FakeBrokenStream([], dtype="uint16", shape=(2, 2),
@@ -2025,7 +2075,7 @@ class PluginWriterTest(unittest.TestCase):
         def link(nxfl):
             root = nxfl._NXSFile__mfile.root()
             data = root.get_group("entry").get_group("data")
-            h5cpp.node.link(target=h5cpp.Path("/entry/instrument/det01"),
+            h5cpp.node.link(target=h5cpp.Path("/entry/instrument/det01/data"),
                             link_base=data, link_path=h5cpp.Path("det01"))
         frames = self.write("lima2", h5map=self.second_location(),
                             before=link)
@@ -2042,11 +2092,12 @@ class PluginWriterTest(unittest.TestCase):
             h5map = copy.deepcopy(scan.info["h5maps"][self.fname])
             scan.info["h5maps"][self.fname] = h5map
             inst = h5map["children"]["entry"]["children"]["instrument"]
-            inst["children"]["det01"]["attributes"] = {"unit": "counts"}
+            inst["children"]["det01"]["children"]["data"][
+                "attributes"] = {"unit": "counts"}
         self.write("lima2", final=final)
         self.assertEqual(self.errors(), [])
         with h5py.File(self.fname, "r") as fl:
-            det = fl["/entry/instrument/det01"]
+            det = fl["/entry/instrument/det01/data"]
             self.assertEqual(det.attrs["unit"], "counts")
             self.assertNotIn("units", det.attrs)
             self.assertNotIn("interpretation", det.attrs)
@@ -2067,14 +2118,14 @@ class PluginWriterTest(unittest.TestCase):
         self.assertTrue(any("root group" in m[1] for m in self.errors()))
         self.assertFalse(any("not written" in m[1] for m in self.errors()))
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def plugin_channels(self):
         return {
             "c1": {"label": "det01", "name": "det01",
                    "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
-                   "det01"},
+                   "det01:NXdetector/data", "units": "counts"},
             "c2": {"label": "mot01", "name": "mot01",
                    "nexus_path": "/entry:NXentry/data:NXdata/mot01"}}
 
@@ -2086,11 +2137,11 @@ class PluginWriterTest(unittest.TestCase):
             "det01_final": {
                 "value": "x", "dtype": "string", "strategy": "FINAL",
                 "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
-                "det01"},
+                "det01:NXdetector/data"},
             "det01_units": {
                 "value": "counts", "dtype": "string", "strategy": "FINAL",
                 "nexus_path": "/entry:NXentry/instrument:NXinstrument/"
-                "det01@units"}}
+                "det01:NXdetector/data@units"}}
         self.datadesc_scan(
             self.plugin_channels(),
             {"det01": FakeStream(frames, dtype="uint16", shape=(2, 2),
@@ -2101,7 +2152,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertTrue(any("snapshot item is not written" in m[1]
                             for m in self.streams.messages))
         with h5py.File(self.fname, "r") as fl:
-            det = fl["/entry/instrument/det01"]
+            det = fl["/entry/instrument/det01/data"]
             self.assertEqual(det[()].tolist(), frames[0].tolist())
             self.assertEqual(det.attrs["units"], "counts")
 
@@ -2112,16 +2163,17 @@ class PluginWriterTest(unittest.TestCase):
 
         def close(nxfl):
             root = nxfl._NXSFile__mfile.root()
-            inst = root.get_group("entry").get_group("instrument")
+            det = root.get_group("entry").get_group(
+                "instrument").get_group("det01")
             try:
-                nxfl.create_field(inst, "det01", "uint16", shape=[1, 2, 2])
+                nxfl.create_field(det, "data", "uint16", shape=[1, 2, 2])
             except RuntimeError as e:
                 errors.append(str(e))
             nxfl.close()
         frames = self.write("lima2", close=close)
         self.assertEqual(len(errors), 1)
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_transient_read_failure(self):
@@ -2139,7 +2191,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertTrue(any("failure 2 for" in m[1]
                             for m in self.streams.messages))
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_permanent_read_failure(self):
@@ -2157,7 +2209,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertIn("det01", nxfl.read_errors[0])
         self.assertEqual(nxfl.plugin_errors, [])
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              frames[0].tolist())
 
     def test_existing_copy_of_strings(self):
@@ -2231,14 +2283,14 @@ class PluginWriterTest(unittest.TestCase):
                 self.assertIn("no writer", nxfl.plugin_errors[0])
                 with h5py.File(self.fname, "r") as fl:
                     self.assertEqual(
-                        fl["/entry/instrument/det01"][()].tolist(),
+                        fl["/entry/instrument/det01/data"][()].tolist(),
                         frames[0].tolist())
 
     def test_init_snapshot_on_plugin_path(self):
         # INIT items at the plugin path wait for prepareChannels: the
         # stream is written by its plugin writer with the attribute
         frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2)]
-        path = "/entry:NXentry/instrument:NXinstrument/det01"
+        path = "/entry:NXentry/instrument:NXinstrument/det01:NXdetector/data"
         snapshot = {
             "det01_units": {"value": "counts", "dtype": "string",
                             "strategy": "INIT", "nexus_path": path + "@units"},
@@ -2257,7 +2309,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertTrue(any("snapshot item is not written" in m[1]
                             for m in self.streams.messages))
         with h5py.File(self.fname, "r") as fl:
-            det = fl["/entry/instrument/det01"]
+            det = fl["/entry/instrument/det01/data"]
             self.assertEqual(det[()].tolist(), frames[0].tolist())
             self.assertEqual(det.attrs["units"], "counts")
             # other INIT items as before
@@ -2304,7 +2356,7 @@ class PluginWriterTest(unittest.TestCase):
             "type": "group", "attributes": {"NX_class": "NXcollection"},
             "children": {
                 "det01": {"type": "soft_link",
-                          "target_path": "/entry/instrument/det01"},
+                          "target_path": "/entry/instrument/det01/data"},
                 "title": {"type": "soft_link",
                           "target_path": "/entry/title"}}}
         self.write("lima2", h5map=h5map, frames=[])
@@ -2323,7 +2375,7 @@ class PluginWriterTest(unittest.TestCase):
         frames = self.write("lima2", before=lambda nxfl: nxfl.channels)
         self.assertEqual(len(FakePluginWriter.created), 1)
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_missing_plugin_stream_xml(self):
@@ -2409,10 +2461,10 @@ class PluginWriterTest(unittest.TestCase):
         self.assertEqual(len(nxfls[0].read_errors), 1)
         self.assertIn("missing_plugin", nxfls[0].read_errors[0])
         with h5py.File(self.fname, "r") as fl:
-            self.assertIsNone(fl.get("/entry/instrument/det01",
+            self.assertIsNone(fl.get("/entry/instrument/det01/data",
                                      getlink=True))
             self.assertIsNone(fl.get("/entry/data/det01", getlink=True))
-            self.assertEqual(fl["/entry/instrument/mot01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/mot01/value"][()].tolist(),
                              [0.0, 0.5, 1.0])
 
     def test_skipped_missing_plugin_stream_xml(self):
@@ -2528,7 +2580,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertIn("no redis", nxfl.read_errors[0])
         self.assertEqual(nxfl.plugin_errors, [])
         with h5py.File(self.fname, "r") as fl:
-            self.assertIsNone(fl.get("/entry/instrument/det01"))
+            self.assertIsNone(fl.get("/entry/instrument/det01/data"))
 
     def test_skipped_channel_failure(self):
         # a channel of another stream which cannot be prepared: no scan
@@ -2557,7 +2609,7 @@ class PluginWriterTest(unittest.TestCase):
         def close(nxfl):
             nxfls.append(nxfl)
             nxfl.close()
-        with self.failingGroupfield("entry/instrument/mot01"):
+        with self.failingGroupfield("entry/instrument/mot01/value"):
             self.write("lima2", h5map=h5map, close=close)
         errors = [e for e in nxfls[0].read_errors if "mot01" in e]
         self.assertEqual(len(errors), 1)
@@ -2584,7 +2636,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertTrue(any("attributes of mot01" in m[1]
                             for m in self.streams.messages))
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/mot01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/mot01/value"][()].tolist(),
                              [0.0, 0.5, 1.0])
 
     def test_missing_plugin_logged_once(self):
@@ -2607,7 +2659,7 @@ class PluginWriterTest(unittest.TestCase):
                                        plugin=plugin, **kwargs),
              "mot01": FakeStream([np.array([0.0, 0.5])])}, passes=20)
         with h5py.File(self.fname, "r") as fl:
-            data = fl["/entry/instrument/det01"][()].tolist()
+            data = fl["/entry/instrument/det01/data"][()].tolist()
         os.remove(self.fname)
         return nxfl, data, frames
 
@@ -2664,7 +2716,7 @@ class PluginWriterTest(unittest.TestCase):
                 self.assertEqual(len(nxfl.read_errors), errors)
                 with h5py.File(self.fname, "r") as fl:
                     self.assertEqual(
-                        fl["/entry/instrument/det01"][()].tolist(),
+                        fl["/entry/instrument/det01/data"][()].tolist(),
                         (frames[0] if errors
                          else np.concatenate(frames)).tolist())
 
@@ -2725,16 +2777,16 @@ class PluginWriterTest(unittest.TestCase):
         h5map = self.second_location()
         h5map["children"]["entry"]["children"]["data"]["children"][
             "link"] = {"type": "soft_link",
-                       "target_path": "/entry/instrument/det01"}
+                       "target_path": "/entry/instrument/det01/data"}
         self.write("external", h5map=h5map)
         with h5py.File(self.fname, "r") as fl:
-            for path in ("/entry/instrument/det01", "/entry/data/det01"):
+            for path in ("/entry/instrument/det01/data", "/entry/data/det01"):
                 self.assertPluginLink(fl, path)
             self.assertIsInstance(fl.get("/entry/data/link", getlink=True),
                                   h5py.SoftLink)
         with h5py.File(self.plugin_path(), "r") as fl:
             self.assertIsInstance(
-                fl.get("/entry/instrument/det01", getlink=True),
+                fl.get("/entry/instrument/det01/data", getlink=True),
                 h5py.ExternalLink)
             self.assertIsInstance(fl.get("/entry/data/det01", getlink=True),
                                   h5py.SoftLink)
@@ -2959,7 +3011,7 @@ class PluginWriterTest(unittest.TestCase):
         for name in (self.fname, self.plugin_path()):
             os.rename(name, os.path.join(moved, os.path.basename(name)))
         with h5py.File(os.path.join(moved, "scan.nxs"), "r") as fl:
-            for path in ("/entry/instrument/det01", "/entry/data/det01"):
+            for path in ("/entry/instrument/det01/data", "/entry/data/det01"):
                 self.assertPluginLink(fl, path)
                 self.assertEqual(fl[path][()].tolist(),
                                  np.concatenate(frames).tolist())
@@ -3012,9 +3064,9 @@ class PluginWriterTest(unittest.TestCase):
         with h5py.File(self.fname, "r") as fl:
             # written natively
             self.assertIsInstance(
-                fl.get("/entry/instrument/det01", getlink=True),
+                fl.get("/entry/instrument/det01/data", getlink=True),
                 h5py.HardLink)
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_plugin_file_of_earlier_scan(self):
@@ -3025,8 +3077,8 @@ class PluginWriterTest(unittest.TestCase):
         with h5py.File(self.plugin_path(), "r") as fl:
             self.assertEqual(list(fl.keys()), ["old"])
         with h5py.File(self.fname, "r") as fl:
-            self.assertPluginLink(fl, "/entry/instrument/det01", 1)
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertPluginLink(fl, "/entry/instrument/det01/data", 1)
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def datadesc_file(self, streams, channels=None):
@@ -3359,15 +3411,16 @@ class DirectPluginWriterTest(PluginWriterTest):
 
         def close(nxfl):
             root = nxfl._NXSFile__mfile.root()
-            inst = root.get_group("entry").get_group("instrument")
-            nxfl.create_field(inst, "det01", "uint16", shape=[1, 2, 2])
+            det = root.get_group("entry").get_group(
+                "instrument").get_group("det01")
+            nxfl.create_field(det, "data", "uint16", shape=[1, 2, 2])
             nxfls.append(nxfl)
             nxfl.close()
         self.write("lima2", close=close)
         self.assertTrue(any("close" in e and "det01" in e
                             for e in nxfls[0].plugin_errors))
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"].shape,
+            self.assertEqual(fl["/entry/instrument/det01/data"].shape,
                              (1, 2, 2))
 
     def test_direct_layout(self):
@@ -3379,9 +3432,9 @@ class DirectPluginWriterTest(PluginWriterTest):
         self.assertEqual(os.listdir(self.tdir), ["scan.nxs"])
         with h5py.File(self.fname, "r") as fl:
             self.assertIsInstance(
-                fl.get("/entry/instrument/det01", getlink=True),
+                fl.get("/entry/instrument/det01/data", getlink=True),
                 h5py.HardLink)
-            det = fl["/entry/instrument/det01"]
+            det = fl["/entry/instrument/det01/data"]
             self.assertEqual(det[()].tolist(),
                              np.concatenate(frames).tolist())
             self.assertEqual(det.attrs["units"], "counts")
@@ -3397,7 +3450,7 @@ class DirectPluginWriterTest(PluginWriterTest):
         with h5py.File(self.fname, "r") as fl:
             link = fl.get("/entry/data/det01", getlink=True)
             self.assertIsInstance(link, h5py.SoftLink)
-            self.assertEqual(link.path, "/entry/instrument/det01")
+            self.assertEqual(link.path, "/entry/instrument/det01/data")
             self.assertEqual(fl["/entry/data/det01"][()].tolist(),
                              np.concatenate(frames).tolist())
 
@@ -3416,7 +3469,7 @@ class DirectPluginWriterTest(PluginWriterTest):
         writer, = FakePluginWriter.created
         self.assertEqual(writer.data, [])
         h5file = nxfl._NXSFile__h5file
-        self.assertEqual(h5file["/entry/instrument/det01"][()].tolist(),
+        self.assertEqual(h5file["/entry/instrument/det01/data"][()].tolist(),
                          frames[0].tolist())
         with self.assertRaises(EndOfStream):
             for _ in range(5):
@@ -3425,7 +3478,7 @@ class DirectPluginWriterTest(PluginWriterTest):
         nxfl.close()
         self.assertEqual(nxfl.plugin_errors, [])
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_forced_separate_file(self):
@@ -3434,9 +3487,9 @@ class DirectPluginWriterTest(PluginWriterTest):
         self.assertTrue(os.path.exists(path))
         with h5py.File(self.fname, "r") as fl:
             self.assertIsInstance(
-                fl.get("/entry/instrument/det01", getlink=True),
+                fl.get("/entry/instrument/det01/data", getlink=True),
                 h5py.ExternalLink)
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_direct_fallback(self):
@@ -3454,7 +3507,7 @@ class DirectPluginWriterTest(PluginWriterTest):
         self.assertTrue(os.path.exists(
             os.path.join(self.tdir, "scan_1_plugins.h5")))
         with h5py.File(self.fname, "r") as fl:
-            self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
                              np.concatenate(frames).tolist())
 
     def test_overlapping_scans_direct(self):
