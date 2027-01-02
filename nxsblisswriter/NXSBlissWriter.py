@@ -70,11 +70,18 @@ class NXSBlissWriter(Device):
         PluginWriters
             - plugins of streams without the native writing, e.g. lima2,
               written by the writers of their blissdata plugins
-              (blissdata >= 2.5) after the scan, * for all plugins,
-              none for no plugins; a writer which buffers its data, i.e. not
-              only frame references, keeps it in memory until the end
-              of the scan
+              (blissdata >= 2.5) after the scan into
+              <name>_<scan number>_plugins.h5, linked by the nexus file,
+              * for all plugins, none for no plugins; a writer which
+              buffers its data, i.e. not only frame references, keeps it
+              in memory until the end of the scan
             - Type:'DevVarStringArray'
+        PluginFile
+            - file of the plugin writers: separate, i.e. a file of their
+              own linked by the nexus file, or same-if-free, i.e. their
+              data copied into the nexus file after the scan if no other
+              scan has it open
+            - Type:'DevString'
     """
 
     # -----------------
@@ -143,9 +150,20 @@ class NXSBlissWriter(Device):
         default_value=["lima2"],
         doc="plugins of streams without the native writing, e.g. lima2, "
         "written by the writers of their blissdata plugins "
-        "(blissdata >= 2.5) after the scan, * for all plugins, none for "
-        "no plugins; a writer which buffers its data, i.e. not only frame "
-        "references, keeps it in memory until the end of the scan"
+        "(blissdata >= 2.5) after the scan into "
+        "<name>_<scan number>_plugins.h5, linked by the nexus file, "
+        "* for all plugins, none for no plugins; a writer which buffers "
+        "its data, i.e. not only frame references, keeps it in memory "
+        "until the end of the scan"
+    )
+
+    PluginFile = device_property(
+        dtype='DevString',
+        default_value="separate",
+        doc="file of the plugin writers: separate, i.e. a file of their "
+        "own linked by the nexus file, or same-if-free, i.e. their data "
+        "copied into the nexus file after the scan if no other scan has "
+        "it open"
     )
     # ----------
     # Attributes
@@ -175,7 +193,8 @@ class NXSBlissWriter(Device):
             self,
             requested_scans_only=self.SaveRequestedScansOnly,
             serialno_from_scan_number=self.SerialNoFromScanNumber,
-            plugin_writers=list(self.PluginWriters or [])
+            plugin_writers=list(self.PluginWriters or []),
+            plugin_file=self.PluginFile or "separate"
         )
         self.Start()
 

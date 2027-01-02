@@ -50,7 +50,8 @@ class NXSWriterService:
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
                  server=None, datastore=None, requested_scans_only=False,
-                 serialno_from_scan_number=False, plugin_writers=True):
+                 serialno_from_scan_number=False, plugin_writers=True,
+                 plugin_file="separate"):
         """ constructor
 
         :param redis_url: blissdata redis url
@@ -87,6 +88,9 @@ class NXSWriterService:
                                (blissdata >= 2.5), True for the default
                                plugins, ``*`` for all plugins
         :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
+        :param plugin_file: mode of the file of the plugin writers:
+                            ``separate`` or ``same-if-free``
+        :type plugin_file: :obj:`str`
         """
         #: (:class:`StreamSet` or :class:`tango.LatestDeviceImpl`) stream set
         self._streams = StreamSet(weakref.ref(server) if server else None)
@@ -126,6 +130,8 @@ class NXSWriterService:
         self.__serialno_from_scan_number = serialno_from_scan_number
         #: (:obj:`bool`) streams of other plugins written by their writers
         self.__plugin_writers = plugin_writers
+        #: (:obj:`str`) mode of the file of the plugin writers
+        self.__plugin_file = plugin_file
         #: (:obj:`bool`) write only scans requested with save_scan
         self.__requested_scans_only = requested_scans_only
         #: (:class:`collections.deque` <:obj:`str`>) keys of the last
@@ -213,6 +219,7 @@ class NXSWriterService:
                 self.__vds_plugins,
                 self.__serialno_from_scan_number,
                 plugin_writers=self.__plugin_writers,
+                plugin_file=self.__plugin_file,
             )
             self.__sws[key] = sw
             sw.start()
@@ -333,7 +340,8 @@ class ScanWriter(threading.Thread):
                  "instrument:NXinstrument/collection",
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
-                 serialno_from_scan_number=False, plugin_writers=True):
+                 serialno_from_scan_number=False, plugin_writers=True,
+                 plugin_file="separate"):
         """ constructor
 
         :param scan: blissdata redis url
@@ -359,6 +367,8 @@ class ScanWriter(threading.Thread):
                                (blissdata >= 2.5), True for the default
                                plugins, ``*`` for all plugins
         :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
+        :param plugin_file: mode of the file of the plugin writers
+        :type plugin_file: :obj:`str`
         """
         threading.Thread.__init__(self)
         #: (:class:`Scan`) blissdata scan
@@ -385,6 +395,8 @@ class ScanWriter(threading.Thread):
         self.__serialno_from_scan_number = serialno_from_scan_number
         #: (:obj:`bool`) streams of other plugins written by their writers
         self.__plugin_writers = plugin_writers
+        #: (:obj:`str`) mode of the file of the plugin writers
+        self.__plugin_file = plugin_file
         #: (:obj:`list`<:obj:`str`>) error list
         self.errors = []
         #: (:class:`threading.Lock`) threading lock
@@ -420,7 +432,8 @@ class ScanWriter(threading.Thread):
                 self.__vds_plugins,
                 self.__serialno_from_scan_number,
                 plugin_writers=self.__plugin_writers,
-                stopping=lambda: self.stopping
+                stopping=lambda: self.stopping,
+                plugin_file=self.__plugin_file
             )
 
             if nxsfl is None:

@@ -50,10 +50,15 @@
       <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
       <DefaultPropValue>False</DefaultPropValue>
     </deviceProperties>
-    <deviceProperties name="PluginWriters" description="plugins of streams without the native writing, e.g. lima2, written by the writers of their blissdata plugins (blissdata &gt;= 2.5) after the scan, * for all plugins, none for no plugins; a writer which buffers its data, i.e. not only frame references, keeps it in memory until the end of the scan">
+    <deviceProperties name="PluginWriters" description="plugins of streams without the native writing, e.g. lima2, written by the writers of their blissdata plugins (blissdata &gt;= 2.5) after the scan into &lt;name&gt;_&lt;scan number&gt;_plugins.h5, linked by the nexus file, * for all plugins, none for no plugins; a writer which buffers its data, i.e. not only frame references, keeps it in memory until the end of the scan">
       <type xsi:type="pogoDsl:StringVectorType"/>
       <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
       <DefaultPropValue>lima2</DefaultPropValue>
+    </deviceProperties>
+    <deviceProperties name="PluginFile" description="file of the plugin writers: separate, i.e. a file of their own linked by the nexus file, or same-if-free, i.e. their data copied into the nexus file after the scan if no other scan has it open">
+      <type xsi:type="pogoDsl:StringType"/>
+      <status abstract="false" inherited="false" concrete="true" concreteHere="true"/>
+      <DefaultPropValue>separate</DefaultPropValue>
     </deviceProperties>
     <commands name="State" description="This command gets the device state (stored in its device_state data member) and returns it to the caller." execMethod="dev_state" displayLevel="OPERATOR" polledPeriod="0">
       <argin description="none">
