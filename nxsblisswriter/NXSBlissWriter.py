@@ -14,6 +14,7 @@ NeXus Bliss Writer stores (meta)data from blissdata provided by NXSDataWriter
 """
 
 import threading
+import time
 
 from tango import DebugIt, DevState
 from tango.server import Device
@@ -25,7 +26,8 @@ from tango.server import device_property
 from .NXSWriterService import NXSWriterService as NWS
 
 #: (:obj:`float`) time in seconds the Stop command waits for the scan
-#:    writers, within the default timeout of tango clients
+#:    writers and the service loop, within the default timeout of tango
+#:    clients
 STOP_TIMEOUT = 2.0
 
 __all__ = ["NXSBlissWriter"]
@@ -213,6 +215,10 @@ class NXSBlissWriter(Device):
     )
     @DebugIt()
     def Start(self):
+        thread = getattr(self, "thread", None)
+        if thread is not None and thread.is_alive():
+            # the loop of a previous Start, e.g. waiting for the next scan
+            thread.join()
         self.thread = threading.Thread(target=self.nxs_writer_service.start)
         self.thread.start()
         self.set_state(DevState.ON)
@@ -222,9 +228,11 @@ class NXSBlissWriter(Device):
     @DebugIt()
     def Stop(self):
         # within the client timeout: the scan writers which still close
-        # their files are joined later
+        # their files and the loop waiting for the next scan are joined
+        # later
+        end = time.monotonic() + STOP_TIMEOUT
         self.nxs_writer_service.stop(STOP_TIMEOUT)
-        self.thread.join()
+        self.thread.join(max(0.0, end - time.monotonic()))
         self.set_state(DevState.OFF)
 
     @command(
@@ -250,3 +258,4 @@ class NXSBlissWriter(Device):
         self.Stop()
         # the files closed before the server exits
         self.nxs_writer_service.stop()
+        self.thread.join()

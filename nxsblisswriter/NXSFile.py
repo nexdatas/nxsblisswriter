@@ -44,10 +44,6 @@ except ImportError:
     from blissdata.redis_engine.exceptions import (
         EndOfStream, IndexNoMoreThereError)
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None
 
 try:
     # blissdata >= 2.4 (blissdata.streams.base is deprecated)
@@ -168,6 +164,10 @@ BROKEN_READ_TIME = 120.0
 #: (:obj:`float`) delay in seconds of repeated reads of the last references
 REF_RETRY_DELAY = 0.2
 
+#: (:obj:`float`) time in seconds to read the last references again after
+#:    errors, at the end of the scan
+LAST_REFS_TIME = 10.0
+
 #: (:obj:`tuple` <:obj:`str`>) attributes of the position of a blissdata
 #:    cursor, restored before a failed read is repeated
 CURSOR_POSITION = ("_ll_index", "_ll_eos", "_hl_index", "_hl_eos")
@@ -203,19 +203,18 @@ def is_locked(fname):
     :returns: if the file is locked
     :rtype: :obj:`bool`
     """
-    if fcntl is None:
-        return False
+    # the locks of the kernel, i.e. the file is not opened and no lock is
+    # taken, which other programs could see
     try:
-        with open(fname, "r+b") as fl:
-            try:
-                fcntl.flock(fl, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                fcntl.flock(fl, fcntl.LOCK_UN)
-            except BlockingIOError:
-                return True
+        st = os.stat(fname)
+        with open("/proc/locks") as fl:
+            lines = fl.readlines()
     except OSError:
-        # e.g. missing or without the permissions
-        pass
-    return False
+        # e.g. a missing file or no /proc
+        return False
+    inode = "%02x:%02x:%d" % (os.major(st.st_dev), os.minor(st.st_dev),
+                              st.st_ino)
+    return any(inode in line.split() for line in lines)
 
 
 def hdf5_libraries():
@@ -1714,21 +1713,42 @@ class NXSFile:
                         "NXSFile::add_plugin_copy() - %s exists, it is "
                         "not a location of %s" % (h5path, key))
                     return
+            # the old node under a temporary name until the link is created
+            parent_path, _, name = h5path.rpartition("/")
+            tmpname = ".%s.nxsold" % name
             try:
+                root = self.__mfile.root()
+                parent = root.get_group(parent_path) if parent_path \
+                    else root
+                if parent.links.exists(tmpname):
+                    # e.g. of a failed scan before
+                    h5cpp.node.remove(base=parent, path=h5cpp.Path(tmpname))
                 if exists:
                     # kept on the virtual dataset
                     attrs = self.h5cpp_attributes(dataset)
+                    h5cpp.node.move(dataset, parent, h5cpp.Path(tmpname))
                     dataset.close()
-                # e.g. a link of the XML configuration to the dataset
-                # of the plugin writer
-                h5cpp.node.remove(base=self.__mfile.root(),
-                                  path=h5cpp.Path(h5path))
+                else:
+                    # e.g. a link of the XML configuration to the dataset
+                    # of the plugin writer
+                    h5cpp.node.remove(base=parent, path=h5cpp.Path(name))
             except Exception as e:
                 self._streams.error(
                     "NXSFile::add_plugin_copy() - %s %s is not replaced: %s"
                     % (key, h5path, str(e)))
                 return
-        if not self.create_plugin_link(key, nodes, target):
+            if not self.create_plugin_link(key, nodes, target):
+                self.restore_plugin_copy(parent, name, tmpname, exists,
+                                         target)
+                return
+            if exists:
+                try:
+                    h5cpp.node.remove(base=parent, path=h5cpp.Path(tmpname))
+                except Exception as e:
+                    self._streams.warn(
+                        "NXSFile::add_plugin_copy() - %s/%s: %s"
+                        % (parent_path, tmpname, str(e)))
+        elif not self.create_plugin_link(key, nodes, target):
             return
         # all locations: virtual datasets with attributes, also of the
         # final h5map, or soft links
@@ -1739,6 +1759,36 @@ class NXSFile:
             "attrs": attrs})
         if self.__h5map is not None:
             self.__h5map.skip_paths.add(h5path)
+
+    def restore_plugin_copy(self, parent, name, tmpname, exists, target):
+        """ puts back the node of a further location when its link cannot be
+        created: the dataset moved to a temporary name or the soft link
+
+        :param parent: parent group
+        :type parent: :class:`pninexus.h5cpp.node.Group`
+        :param name: name of the location
+        :type name: :obj:`str`
+        :param tmpname: temporary name of the dataset
+        :type tmpname: :obj:`str`
+        :param exists: if the location was a dataset
+        :type exists: :obj:`bool`
+        :param target: path of the dataset of the writer
+        :type target: :obj:`str`
+        """
+        try:
+            if parent.links.exists(name):
+                # e.g. a link created in part
+                h5cpp.node.remove(base=parent, path=h5cpp.Path(name))
+            if exists:
+                h5cpp.node.move(parent.get_dataset(tmpname), parent,
+                                h5cpp.Path(name))
+            else:
+                h5cpp.node.link(target=h5cpp.Path(target), link_base=parent,
+                                link_path=h5cpp.Path(name))
+        except Exception as e:
+            self._streams.error(
+                "NXSFile::add_plugin_copy() - %s is not restored: %s"
+                % (name, str(e)))
 
     @classmethod
     def h5cpp_attributes(cls, node):
@@ -1925,6 +1975,13 @@ class NXSFile:
         nodes = [nd for nd in lnxpath if nd]
         h5path = "/" + "/".join([nd.split(":")[0] for nd in nodes])
         try:
+            # an empty dataset if the writer writes nothing
+            shape, dtype = list(stream.shape), str(stream.dtype)
+        except Exception:
+            shape, dtype = None, None
+        try:
+            # the cursor first: no writer and no link without a cursor
+            cursor = stream.cursor()
             # the absolute path, e.g. for relative links of the writer
             writer = wcls(stream, self.plugin_file(), h5path)
         except Exception as e:
@@ -1932,14 +1989,8 @@ class NXSFile:
                 "NXSFile::add_plugin_stream() - %s: %s" % (key, str(e)))
             return False
         if not self.create_plugin_link(key, nodes):
+            self.release_writer({"writer": writer})
             return False
-        # the cursor first: no writer without a cursor
-        cursor = stream.cursor()
-        try:
-            # an empty dataset if the writer writes nothing
-            shape, dtype = list(stream.shape), str(stream.dtype)
-        except Exception:
-            shape, dtype = None, None
         self.__pwriters[key] = {
             "key": key, "writer": writer, "nxpath": lnxpath,
             "h5path": h5path, "desc": desc or {}, "h5map": h5map or {},
@@ -2476,8 +2527,22 @@ class NXSFile:
         errors
         """
         self.read_refs()
-        while any(key in self.__read_failures for key in self.__ref_cursors):
-            if self.stopping is not None and self.stopping():
+        end = time.monotonic() + LAST_REFS_TIME
+        while True:
+            failing = [key for key in self.__ref_cursors
+                       if key in self.__read_failures]
+            if not failing:
+                break
+            if time.monotonic() > end or (
+                    self.stopping is not None and self.stopping()):
+                for key in failing:
+                    # the references read before are written
+                    message = "the last references of %s cannot be read" \
+                        % key
+                    self._streams.error(
+                        "NXSFile::read_last_refs() - %s" % message)
+                    self.__read_errors.append(message)
+                    self.__ref_cursors.pop(key, None)
                 break
             time.sleep(REF_RETRY_DELAY)
             self.read_refs()
@@ -2775,6 +2840,10 @@ class NXSFile:
                 continue
             key = ch["label"]
             for name in self.__lbnames.get(key, [key]):
+                if name not in self.__nxfields:
+                    # e.g. another node at its path, reported by
+                    # prepareChannels
+                    continue
                 # one dataset does not stop the other ones of the stream
                 try:
                     self.write_points(self.__nxfields[name], values, expired)

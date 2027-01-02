@@ -483,6 +483,54 @@ class NXSWriterServiceTest(unittest.TestCase):
         self.assertFalse(svc._NXSWriterService__write_scan("key", scan))
         self.assertEqual(svc._NXSWriterService__sws, {})
 
+    # save_scan test
+    # \brief It tests that a scan refused by a stop is not accepted
+    def test_save_scan_refused_by_stop(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        svc, ds = self.__service()
+        ds.scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_refused.nxs"})
+        load = ds.load_scan
+
+        def stopped(key):
+            # the service is stopped while the scan is loaded
+            svc._NXSWriterService__running = False
+            return load(key)
+        ds.load_scan = stopped
+        svc._NXSWriterService__running = True
+        self.assertFalse(svc.save_scan("scankey"))
+        self.assertEqual(svc._NXSWriterService__sws, {})
+        # an already written scan is accepted
+        ds.load_scan = load
+        svc._NXSWriterService__running = True
+        svc._NXSWriterService__written_keys.append("written")
+        self.assertTrue(svc.save_scan("written"))
+
+    # Stop test
+    # \brief It tests that Stop waits at most STOP_TIMEOUT
+    def test_stop_command_time(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        import nxsblisswriter.NXSBlissWriter as NXSBlissWriterModule
+        device = MagicMock()
+        # the loop waiting for the next scan and a writer closing its file
+        device.thread = threading.Thread(target=time.sleep, args=(3,))
+        device.thread.start()
+        device.nxs_writer_service.stop.side_effect = \
+            lambda timeout: time.sleep(timeout * 0.75)
+        start = time.monotonic()
+        NXSBlissWriterModule.NXSBlissWriter.Stop(device)
+        self.assertLess(time.monotonic() - start,
+                        NXSBlissWriterModule.STOP_TIMEOUT + 0.5)
+        device.set_state.assert_called_once()
+        # a new Start waits for the previous loop
+        NXSBlissWriterModule.NXSBlissWriter.Start(device)
+        self.assertFalse(device.thread is None)
+        device.thread.join(10)
+
     # ScanWriter test
     # \brief It tests that a writer stopped before it runs does not write
     def test_writer_stopped_before_run(self):

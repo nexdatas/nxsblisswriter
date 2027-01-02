@@ -3055,6 +3055,134 @@ class PluginWriterTest(unittest.TestCase):
             self.assertTrue(original())
         self.assertEqual(probe.call_count, 1)
 
+    def test_cursor_failure_of_plugin_stream(self):
+        # no writer and no link without a cursor: written natively
+        class FlakyCursorStream(FakeStream):
+            calls = []
+
+            def cursor(self):
+                self.calls.append(1)
+                if len(self.calls) == 1:
+                    raise ConnectionError("redis")
+                return FakeStream.cursor(self)
+        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2)]
+        nxfl = self.datadesc_scan(
+            self.plugin_channels(),
+            {"det01": FlakyCursorStream(frames, dtype="uint16",
+                                        shape=(2, 2), plugin="lima2"),
+             "mot01": FakeStream([np.array([0.0, 0.5])])})
+        self.assertEqual(FakePluginWriter.created, [])
+        self.assertEqual(nxfl.read_errors, [])
+        self.assertTrue(any("redis" in m[1] for m in self.errors()))
+        self.assertEqual(os.listdir(self.tdir), ["scan.nxs"])
+        with h5py.File(self.fname, "r") as fl:
+            self.assertIsInstance(
+                fl.get("/entry/instrument/det01/data", getlink=True),
+                h5py.HardLink)
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
+                             frames[0].tolist())
+
+    def test_writer_released_without_link(self):
+        discarded = []
+
+        class DiscardingWriter(FakePluginWriter):
+            def discard(self):
+                discarded.append(self)
+        self.plugins["lima2"] = FakePluginModule(DiscardingWriter)
+        with patch.object(NXSFile, "create_plugin_link", return_value=False):
+            self.write("lima2")
+        self.assertEqual(len(discarded), 1)
+
+    def test_existing_copy_restored(self):
+        # the link of a further location cannot be created: the existing
+        # dataset, e.g. of the XML configuration, is kept with its
+        # attributes
+        def fill(nxfl):
+            self.create("/entry:NXentry/data:NXdata/det01")(nxfl)
+            root = nxfl._NXSFile__mfile.root()
+            root.get_group("entry").get_group("data").get_dataset(
+                "det01").attributes.create(
+                    "origin", h5cpp.datatype.kVariableString).write("xml")
+        original = NXSFile.create_plugin_link
+
+        def link(nxfl, key, nodes, target=None):
+            if target is not None:
+                # logged and reported by create_plugin_link
+                return False
+            return original(nxfl, key, nodes, target)
+        with patch.object(NXSFile, "create_plugin_link", autospec=True,
+                          side_effect=link):
+            self.write("lima2", h5map=self.second_location(), before=fill)
+        with h5py.File(self.fname, "r") as fl:
+            dset = fl["/entry/data/det01"]
+            self.assertIsInstance(fl.get("/entry/data/det01", getlink=True),
+                                  h5py.HardLink)
+            self.assertEqual(dset.attrs["origin"], "xml")
+            self.assertEqual([n for n in fl["/entry/data"] if "nxs" in n],
+                             [])
+
+    def test_group_at_channel_path(self):
+        # another node at the path of a channel: a warning, no scan error
+        def group(nxfl):
+            root = nxfl._NXSFile__mfile.root()
+            nxfl.create_groupfield(
+                root, ["", "entry:NXentry", "data:NXdata", "b:NXcollection",
+                       "x"], "float64", value=None, shape=[0], chunk=[1])
+        info = {"filename": self.fname,
+                "datadesc": self.mot_channels("a", "b"),
+                "snapshot": self.nxdata_snapshot(self.mot_channels("a"))}
+        nxfl = create_nexus_file(FakeScan(info, {"mot01": FakeStream(
+            [np.array([0.0, 0.5]), np.array([1.0])])}), self.streams)
+        group(nxfl)
+        nxfl.prepareChannels()
+        with self.assertRaises(EndOfStream):
+            for _ in range(5):
+                nxfl._NXSFile__last_write_time = 0
+                nxfl.write_scan_points()
+        nxfl.close()
+        self.assertEqual(nxfl.read_errors, [])
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/data/a"][()].tolist(),
+                             [0.0, 0.5, 1.0])
+            self.assertIsInstance(fl["/entry/data/b"], h5py.Group)
+
+    def test_last_references_time(self):
+        # the last references of a stream which keeps failing are read at
+        # most LAST_REFS_TIME, with a scan error
+        cursor = FakeCursor([["a", "b"], ["c"]])
+        read = cursor.read
+
+        def failing(*args, **kwargs):
+            if cursor._ll_index == 1:
+                raise ConnectionError("redis")
+            return read()
+        cursor.read = failing
+        nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
+        with patch.object(NXSFile, "raw_cursor", return_value=cursor), \
+                patch.object(NXSFileModule, "REF_RETRY_DELAY", 0.01), \
+                patch.object(NXSFileModule, "LAST_REFS_TIME", 0.3):
+            nxfl.add_ref_stream("ref", FakeRefStream([], {}), [])
+            start = time.monotonic()
+            nxfl.read_last_refs()
+            self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(nxfl._NXSFile__refs["ref"], ["a", "b"])
+        self.assertTrue(any("last references of ref" in e
+                            for e in nxfl.read_errors))
+
+    def test_lock_check_without_lock(self):
+        # the file itself is not opened, i.e. no lock is taken
+        with h5py.File(self.fname, "w"):
+            pass
+        opened = []
+        original = open
+
+        def tracked(name, *args, **kwargs):
+            opened.append(str(name))
+            return original(name, *args, **kwargs)
+        with patch("builtins.open", side_effect=tracked):
+            self.assertFalse(NXSFileModule.is_locked(self.fname))
+        self.assertNotIn(self.fname, opened)
+
     def test_unused_plugin_file(self):
         # no plugin writers left, e.g. the link cannot be created: the
         # file is removed

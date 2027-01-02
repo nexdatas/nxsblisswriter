@@ -195,7 +195,8 @@ class NXSWriterService:
         :type key: :obj:`str`
         :param scan: blissdata scan
         :type scan: :class:`Scan`
-        :returns: True if a new scan writer is started
+        :returns: True if a new scan writer is started or the scan is already
+                  written, False if the service is stopped
         :rtype: :obj:`bool`
         """
         self.join_scans()
@@ -208,7 +209,7 @@ class NXSWriterService:
                     "is stopped" % key)
                 return False
             if key in self.__written_keys:
-                return False
+                return True
             self.__written_keys.append(key)
             sw = ScanWriter(
                 scan, self._streams,
@@ -257,8 +258,8 @@ class NXSWriterService:
                 "NXSWriterService::save_scan %s refused: "
                 "saving not requested" % key)
             return False
-        self.__write_scan(key, scan)
-        return True
+        # e.g. refused if the service is stopped meanwhile
+        return self.__write_scan(key, scan)
 
     def join_scans(self, stop=False, timeout=None):
         """ join scans  which are stopped
