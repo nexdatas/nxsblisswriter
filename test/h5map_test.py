@@ -45,6 +45,7 @@ from nxsblisswriter.H5Map import (
     item_paths,
 )
 import nxsblisswriter.NXSFile as NXSFileModule
+from nxsblisswriter.NXSFile import IndexNoMoreThereError
 from nxsblisswriter.NXSFile import (
     create_nexus_file,
     plugin_writer_class, plugin_writer_plugins,
@@ -2860,6 +2861,104 @@ class PluginWriterTest(unittest.TestCase):
             order.append("again")
         self.assertEqual(order[-1], "again")
 
+    def test_overlapping_scans_do_not_starve_writers(self):
+        # the scans which start after the scans open before are closed wait
+        # for the plugin writers, i.e. they do not delay them for ever
+        scans = [NXSFile(FakeScan({}), self.fname, self.streams)
+                 for _ in range(4)]
+        access = NXSFileModule.FileAccess()
+        access.enter("f", scans[0])
+        access.enter("f", scans[1])
+        waiting = threading.Event()
+        order = []
+
+        def plugins():
+            with access.exclusive("f", scans[0], waiting.set):
+                order.append("plugins")
+
+        def fourth():
+            access.enter("f", scans[3])
+            order.append("fourth")
+            access.leave("f", scans[3])
+        with patch.object(NXSFileModule, "ENTER_WAIT_TIME", 0.2):
+            thread = threading.Thread(target=plugins, daemon=True)
+            thread.start()
+            self.assertTrue(waiting.wait(10))
+            # a scan after ENTER_WAIT_TIME, while scan 1 is open
+            access.enter("f", scans[2])
+            # scan 1 closed: scan 4 waits, the writers wait for scan 3
+            access.leave("f", scans[1])
+            time.sleep(0.1)
+            other = threading.Thread(target=fourth, daemon=True)
+            other.start()
+            time.sleep(0.5)
+            self.assertEqual(order, [])
+            access.leave("f", scans[2])
+            thread.join(10)
+            other.join(10)
+        self.assertEqual(order, ["plugins", "fourth"])
+
+    def test_waiting_log_without_lock(self):
+        # the log of the waiting writers does not block the other scans
+        scans = [NXSFile(FakeScan({}), self.fname, self.streams)
+                 for _ in range(2)]
+        access = NXSFileModule.FileAccess()
+        access.enter("f", scans[0])
+        access.enter("f", scans[1])
+        locked = []
+        condition = access._FileAccess__condition
+
+        def other():
+            free = condition.acquire(timeout=0.5)
+            locked.append(not free)
+            if free:
+                condition.release()
+
+        def waiting():
+            thread = threading.Thread(target=other)
+            thread.start()
+            thread.join(10)
+            access.leave("f", scans[1])
+        with access.exclusive("f", scans[0], waiting):
+            pass
+        self.assertEqual(locked, [False])
+
+    def test_released_writer_of_taken_path(self):
+        nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
+        writer = MagicMock()
+        pw = {"writer": writer}
+        nxfl.release_writer(pw)
+        self.assertIsNone(pw["writer"])
+        writer.discard.assert_called_once_with()
+        # without a discard method
+        pw = {"writer": object()}
+        nxfl.release_writer(pw)
+        self.assertIsNone(pw["writer"])
+
+    def test_linked_parent_group(self):
+        # h5cpp resolves soft and external links of parent groups as h5py
+        with h5py.File(os.path.join(self.tdir, "ext.h5"), "w") as fl:
+            fl.create_dataset("/g/data", data=[1])
+        NXSFileModule.nexus.create_file(
+            self.fname, h5cpp.file.AccessFlags.TRUNCATE).close()
+        with h5py.File(self.fname, "a") as fl:
+            fl.create_dataset("/real/data", data=[1])
+            fl["/entry/soft"] = h5py.SoftLink("/real")
+            fl["/entry/ext"] = h5py.ExternalLink("ext.h5", "/g")
+            fl["/entry/missing"] = h5py.ExternalLink("missing.h5", "/g")
+            fl["/entry/dangling"] = h5py.SoftLink("/nothing")
+        nxfl = create_nexus_file(
+            self.scan(h5map=self.det_h5map(), streams={}), self.streams)
+        try:
+            with h5py.File(self.fname, "r") as fl:
+                for name in ("soft", "ext", "missing", "dangling"):
+                    path = "/entry/%s/data" % name
+                    self.assertEqual(
+                        nxfl.link_exists(path),
+                        fl.get(path, getlink=True) is not None, name)
+        finally:
+            nxfl.close()
+
     def test_new_scan_waits_shortly(self):
         # a new scan waits for the waiting plugin writers at most
         # ENTER_WAIT_TIME, then its data is read
@@ -2932,6 +3031,14 @@ class PluginWriterTest(unittest.TestCase):
             self.assertEqual(nxfl.retry_open(opener), "file")
         self.assertLess(time.monotonic() - start, 2)
         self.assertEqual(opener.call_count, 2)
+
+    def test_open_error_raised_once(self):
+        # a file which is not locked: opened once
+        nxfl = NXSFile(FakeScan({}), pathlib.Path(self.fname), self.streams)
+        opener = MagicMock(side_effect=OSError("damaged"))
+        with patch.object(NXSFileModule, "is_locked", return_value=False):
+            self.assertRaises(OSError, nxfl.retry_open, opener)
+        self.assertEqual(opener.call_count, 1)
 
     def test_bad_snapshot_item(self):
         # one bad item does not stop the next ones
@@ -3165,7 +3272,13 @@ class PluginWriterTest(unittest.TestCase):
         read = cursor.read
 
         def timeout(*args, **kwargs):
-            self.assertEqual(kwargs["timeout"], NXSFileModule.READ_TIMEOUT)
+            # at most READ_TIMEOUT for all channels, never blocking for ever
+            if "timeout" in kwargs:
+                self.assertGreater(kwargs["timeout"], 0)
+                self.assertLessEqual(
+                    kwargs["timeout"], NXSFileModule.READ_TIMEOUT)
+            else:
+                self.assertIs(kwargs["block"], False)
             view = read()
             return None if view.get_data() is None else view
         cursor.read = timeout
@@ -3276,7 +3389,8 @@ class PluginWriterTest(unittest.TestCase):
             self.assertEqual(fl["/entry/data/b"][()].tolist(), [0.5, 1.0])
 
     def test_failures_counted_once_per_pass(self):
-        # also for several channels of the label
+        # also for several channels of the label, which is read once per
+        # pass: the first pass reads the good chunk
         nxfl = self.datadesc_file(
             {"mot01": FakeFlakyStream([np.array([0.5])] * 3)},
             self.mot_channels("a", "b"))
@@ -3284,8 +3398,98 @@ class PluginWriterTest(unittest.TestCase):
             nxfl._NXSFile__last_write_time = 0
             nxfl.write_scan_points()
         self.assertEqual(
-            nxfl._NXSFile__read_failures["mot01"], 6)
+            nxfl._NXSFile__read_failures["mot01"], 5)
         nxfl.close()
+
+    def test_label_read_once_per_pass(self):
+        # the channels of a label get the same data, with one read per
+        # pass, and the reads of idle channels wait READ_TIMEOUT together
+        reads = []
+        nxfl = self.datadesc_file(
+            {"mot01": FakeStream([np.array([0.5]), np.array([1.0])])},
+            self.mot_channels("a", "b", "c"))
+        cursor = nxfl._NXSFile__cursors["mot01"]
+        read = cursor.read
+
+        def counted(*args, **kwargs):
+            reads.append(kwargs)
+            return read(*args, **kwargs)
+        cursor.read = counted
+        with self.assertRaises(EndOfStream):
+            for _ in range(5):
+                nxfl._NXSFile__last_write_time = 0
+                nxfl.write_scan_points()
+        nxfl.close()
+        self.assertEqual(len(reads), 3)
+        with h5py.File(self.fname, "r") as fl:
+            for name in ("a", "b", "c"):
+                self.assertEqual(fl["/entry/data/%s" % name][()].tolist(),
+                                 [0.5, 1.0])
+
+    def test_idle_channels_wait_together(self):
+        # idle channels: READ_TIMEOUT for the pass, not for each channel
+        class IdleCursor(object):
+            def read(self, block=True, timeout=0):
+                if block:
+                    time.sleep(timeout)
+                return None
+        channels = dict(("c%s" % i, {
+            "label": "m%s" % i, "name": "m%s" % i,
+            "nexus_path": "/entry:NXentry/data:NXdata/m%s" % i})
+            for i in range(5))
+        nxfl = self.datadesc_file(
+            dict(("m%s" % i, FakeStream([])) for i in range(5)), channels)
+        for key in list(nxfl._NXSFile__cursors):
+            nxfl._NXSFile__cursors[key] = IdleCursor()
+        with patch.object(NXSFileModule, "READ_TIMEOUT", 0.3):
+            start = time.monotonic()
+            nxfl._NXSFile__last_write_time = 0
+            nxfl.write_scan_points()
+            self.assertLess(time.monotonic() - start, 0.9)
+        nxfl.close()
+
+    def test_expired_in_read(self):
+        # points expired before the view is built: not read again, a scan
+        # error once, the next points written
+        chunks = [np.array([0.5]), np.array([1.0]), np.array([2.0])]
+        cursor = FakeCursor(chunks)
+        read = cursor.read
+
+        def expiring(*args, **kwargs):
+            view = read()
+            if cursor._ll_index == 2:
+                raise IndexNoMoreThereError("trimmed")
+            return view
+        cursor.read = expiring
+        stream = FakeStream([])
+        stream.cursor = lambda: cursor
+        nxfl = self.datadesc_scan({"c2": self.plugin_channels()["c2"]},
+                                  {"mot01": stream}, passes=10)
+        self.assertEqual(len(nxfl.read_errors), 1)
+        self.assertIn("expired before they were read", nxfl.read_errors[0])
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/data/mot01"][()].tolist(),
+                             [0.5, 2.0])
+
+    def test_expired_references(self):
+        # the references after the expired ones are read
+        cursor = FakeCursor([["a", "b"], ["c"], ["d"]])
+        read = cursor.read
+
+        def expiring(*args, **kwargs):
+            view = read()
+            if cursor._ll_index == 2:
+                raise IndexNoMoreThereError("trimmed")
+            return view
+        cursor.read = expiring
+        nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
+        with patch.object(NXSFile, "raw_cursor", return_value=cursor), \
+                patch.object(NXSFileModule, "REF_RETRY_DELAY", 0):
+            nxfl.add_ref_stream("ref", FakeRefStream([], {}), [])
+            for _ in range(3):
+                nxfl.read_refs()
+        self.assertEqual(nxfl._NXSFile__refs["ref"], ["a", "b", "d"])
+        self.assertEqual(len(nxfl.read_errors), 1)
 
     def test_permanent_open_error(self):
         # no retries for a file which is not locked

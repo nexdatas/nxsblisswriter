@@ -387,12 +387,15 @@ class ScanWriter(threading.Thread):
         """ write scan data
 
         """
-        self.running = True
+        # running is set in the constructor, i.e. not after a stop
         nxsfl = None
         try:
             while self._scan.state < ScanState.PREPARED and self.running:
                 time.sleep(self.__point_sleep_time)
                 self._scan.update()
+            if not self.running:
+                # stopped before the file is created
+                return
             if not saving_requested(self._scan.info):
                 self._streams.info(
                     "NXSWriterService::write_scan SKIP: %s "

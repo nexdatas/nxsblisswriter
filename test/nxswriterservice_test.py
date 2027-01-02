@@ -20,6 +20,7 @@
 # unittests for the NXSWriterService API with a mocked blissdata datastore
 #
 import unittest
+from unittest.mock import MagicMock
 import sys
 import threading
 import time
@@ -468,6 +469,26 @@ class NXSWriterServiceTest(unittest.TestCase):
         # the errors of the writer when it has finished
         self.assertEqual(svc.errors(), ["plugin streams not written"])
         self.assertEqual(svc.errors(), ["plugin streams not written"])
+
+    # ScanWriter test
+    # \brief It tests that a writer stopped before it runs does not write
+    def test_writer_stopped_before_run(self):
+        fun = sys._getframe().f_code.co_name
+        print("Run: %s.%s() " % (self.__class__.__name__, fun))
+
+        created = []
+        orig = NXSWriterServiceModule.create_nexus_file
+        NXSWriterServiceModule.create_nexus_file = \
+            lambda *args, **kwargs: created.append(args)
+        self.addCleanup(
+            setattr, NXSWriterServiceModule, "create_nexus_file", orig)
+        scan = MockPreparedScan(
+            {"save": True, "filename": "/tmp/nxsbw_stopped.nxs"})
+        sw = NXSWriterServiceModule.ScanWriter(scan, MagicMock(), 0, "/x")
+        sw.running = False
+        sw.run()
+        self.assertEqual(created, [])
+        self.assertFalse(sw.running)
 
     # SaveScan test
     # \brief It tests that serialno_from_scan_number reaches the file

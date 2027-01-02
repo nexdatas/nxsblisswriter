@@ -239,6 +239,10 @@ class FileAccess(object):
         #: (:obj:`dict` <:obj:`str`, :obj:`int`>) plugin writers waiting
         #:    for the files, the scans which start later wait for them
         self.__pending = {}
+        #: (:obj:`dict` <:obj:`str`, :obj:`int`>) plugin writers whose
+        #:    scans, which had the files open when they started waiting,
+        #:    have closed them: no new scan opens the files
+        self.__ready = {}
 
     def __remove(self, path, owner=None):
         """ removes an object and the deleted ones, in the condition """
@@ -252,8 +256,9 @@ class FileAccess(object):
 
     def enter(self, path, owner, stopping=None):
         """ waits for the plugin writers before the file is opened, also
-        for the ones which wait for the other scans of the file, but for
-        them at most :data:`ENTER_WAIT_TIME`
+        for the ones which wait for the other scans of the file: at most
+        :data:`ENTER_WAIT_TIME` while the scans which had the file open when
+        they started waiting are not closed, then until they have written
 
         :param path: file path
         :type path: :obj:`str`
@@ -265,7 +270,7 @@ class FileAccess(object):
         """
         with self.__condition:
             last = time.monotonic() + ENTER_WAIT_TIME
-            while path in self.__exclusive or (
+            while path in self.__exclusive or self.__ready.get(path) or (
                     self.__pending.get(path) and time.monotonic() < last):
                 if stopping is not None and stopping():
                     raise TimeoutError(
@@ -290,7 +295,10 @@ class FileAccess(object):
     def exclusive(self, path, owner, waiting=None, stopping=None):
         """ the closed file for the plugin writers, when the other scans
         have closed it, but at most :data:`EXCLUSIVE_WAIT_TIME`; scans which
-        start while they wait or write wait for them
+        start while they wait or write wait for them, at most
+        :data:`ENTER_WAIT_TIME` while the scans which had the file open
+        before are not closed, i.e. only the scans which start in this time
+        are waited for as well
 
         :param path: file path
         :type path: :obj:`str`
@@ -311,13 +319,24 @@ class FileAccess(object):
             # the other scans
             gc.collect()
         with self.__condition:
-            if self.__remove(path) and waiting is not None:
-                waiting()
+            # the scans which have the file open now
+            before = set(id(ref) for ref in self.__remove(path))
+        if before and waiting is not None:
+            # not in the lock, e.g. a slow log
+            waiting()
+        with self.__condition:
             self.__pending[path] = self.__pending.get(path, 0) + 1
+            ready = False
             try:
                 end = None
                 last = time.monotonic() + EXCLUSIVE_WAIT_TIME
                 while path in self.__exclusive or self.__remove(path):
+                    if not ready and not before.intersection(
+                            id(ref) for ref in self.__remove(path)):
+                        # no new scans, i.e. only the ones which have
+                        # started since are waited for
+                        ready = True
+                        self.__ready[path] = self.__ready.get(path, 0) + 1
                     if stopping is not None and stopping():
                         if end is None:
                             end = time.monotonic() + STOP_WAIT_TIME
@@ -334,6 +353,10 @@ class FileAccess(object):
                 self.__pending[path] -= 1
                 if not self.__pending[path]:
                     self.__pending.pop(path)
+                if ready:
+                    self.__ready[path] -= 1
+                    if not self.__ready[path]:
+                        self.__ready.pop(path)
                 self.__condition.notify_all()
         try:
             yield
@@ -795,6 +818,8 @@ class NXSFile:
         self.__failed_views = {}
         #: (:obj:`set` <:obj:`str`>) channels which may miss points
         self.__missing = set()
+        #: (:obj:`set` <:obj:`str`>) channels with lost points
+        self.__lost = set()
         #: (:obj:`dict` <:obj:`str`, :obj:`str`>) errors of plugin writers
         #:     which cannot be loaded
         self.__writer_errors = {}
@@ -925,7 +950,11 @@ class NXSFile:
             try:
                 return opener()
             except Exception as e:
-                if not is_locked(str(self.__fpath.absolute())) or (
+                locked = is_locked(str(self.__fpath.absolute()))
+                if not locked and "lock" not in str(e).lower():
+                    # e.g. a damaged or read-only file
+                    raise
+                if not locked or (
                         self.stopping is not None and self.stopping()):
                     # once more, as the lock could be released just now
                     break
@@ -1875,6 +1904,7 @@ class NXSFile:
                         # the writer cannot be closed without writing at
                         # the path: it is released
                         taken.add(key)
+                        self.release_writer(pw)
                         continue
                     try:
                         pw["writer"].flush(fl)
@@ -2059,6 +2089,22 @@ class NXSFile:
                 "NXSFile::remove_plugin_links() - %s removed: their plugin "
                 "streams have no data"
                 % ", ".join(p for p in paths if p not in left))
+
+    def release_writer(self, pw):
+        """ releases a plugin writer which is not closed, e.g. its buffered
+        data, with its discard method if it has one
+
+        :param pw: plugin stream with its writer
+        :type pw: :obj:`dict` <:obj:`str`, `any`>
+        """
+        writer, pw["writer"] = pw.get("writer"), None
+        discard = getattr(writer, "discard", None)
+        if callable(discard):
+            try:
+                discard()
+            except Exception as e:
+                self._streams.warn(
+                    "NXSFile::release_writer() - %s" % str(e))
 
     def remove_taken_copy(self, fl, copy):
         """ removes a further location of a plugin stream whose path is
@@ -2398,6 +2444,12 @@ class NXSFile:
                 active.add(key)
             except EndOfStream:
                 self.__ref_cursors.pop(key)
+            except IndexNoMoreThereError as e:
+                # trimmed in redis: not read again
+                self.__failed_views.pop(key, None)
+                self.__read_failures.pop(key, None)
+                self.points_lost(key, e)
+                active.add(key)
             except Exception as e:
                 # the same references read again by the next call
                 if position is None and view is not None:
@@ -2611,6 +2663,10 @@ class NXSFile:
         eose = None
         # labels to be read again in the next call
         retrying = set()
+        # labels read in this call, e.g. of several channels
+        done = set()
+        # the time to wait for new data, for all channels together
+        deadline = time.monotonic() + READ_TIMEOUT
         for ch in self.channels:
             if "label" not in ch:
                 # reported by prepareChannels
@@ -2628,8 +2684,10 @@ class NXSFile:
             if ch["label"] not in self.__cursors:
                 # e.g. a channel of virtual datasets without a stream
                 continue
-            if ch["label"] in eos or ch["label"] in retrying:
+            if ch["label"] in eos or ch["label"] in retrying or \
+                    ch["label"] in done:
                 continue
+            done.add(ch["label"])
             cursor = self.__cursors[ch["label"]]
             position = self.cursor_position(cursor)
             values = None
@@ -2638,7 +2696,7 @@ class NXSFile:
             try:
                 val = self.__failed_views.pop(ch["label"], None)
                 if val is None:
-                    val = cursor.read(timeout=READ_TIMEOUT)
+                    val = self.read_cursor(cursor, deadline)
                 if val is None:
                     # no new data yet
                     self.__read_failures.pop(ch["label"], None)
@@ -2666,6 +2724,15 @@ class NXSFile:
                 eos.add(ch["label"])
                 continue
                 # raise
+            except IndexNoMoreThereError as e:
+                # e.g. trimmed in redis before a plugin view is built:
+                # reading it again does not help, the cursor stays where
+                # blissdata has moved it
+                self.__failed_views.pop(ch["label"], None)
+                self.__read_failures.pop(ch["label"], None)
+                self.points_lost(ch["label"], e)
+                retrying.add(ch["label"])
+                continue
             except Exception as e:
                 # e.g. a stream of a broken plugin or a short redis error:
                 # the same data read again, the other channels are written
@@ -2804,6 +2871,43 @@ class NXSFile:
         self._streams.error(
             "NXSFile::write_scan_points() - %s points of %s have expired, "
             "i.e. they have fill values" % (number, label))
+
+    @classmethod
+    def read_cursor(cls, cursor, deadline):
+        """ reads the next view of a cursor, waiting at most until the
+        deadline, i.e. not waiting for each channel
+
+        :param cursor: blissdata cursor
+        :type cursor: :class:`blissdata.streams.Cursor`
+        :param deadline: time of :func:`time.monotonic` to wait until
+        :type deadline: :obj:`float`
+        :returns: view or None
+        :rtype: :class:`blissdata.streams.BaseView`
+        """
+        remaining = deadline - time.monotonic()
+        if remaining < 0.01:
+            # a timeout of 0 ms would block for ever
+            return cursor.read(block=False)
+        return cursor.read(timeout=remaining)
+
+    def points_lost(self, label, error):
+        """ reports points which have expired in redis before their view was
+        built, i.e. their number is not known, once per channel
+
+        :param label: channel label
+        :type label: :obj:`str`
+        :param error: read error
+        :type error: :obj:`Exception`
+        """
+        self._streams.error(
+            "NXSFile::write_scan_points() - points of %s have expired before "
+            "they were read, the next points are written: %s"
+            % (label, str(error)))
+        if label not in self.__lost:
+            self.__lost.add(label)
+            self.__read_errors.append(
+                "points of %s have expired before they were read, the next "
+                "points are shifted: %s" % (label, str(error)))
 
     @classmethod
     def cursor_position(cls, cursor):
