@@ -30,6 +30,10 @@ from .NXSWriterService import NXSWriterService as NWS
 #:    clients
 STOP_TIMEOUT = 2.0
 
+#: (:obj:`float`) time in seconds the device waits for the scan writers
+#:    when it is deleted, e.g. by Init or at the server exit
+DELETE_TIMEOUT = 120.0
+
 __all__ = ["NXSBlissWriter"]
 
 
@@ -216,10 +220,17 @@ class NXSBlissWriter(Device):
     @DebugIt()
     def Start(self):
         thread = getattr(self, "thread", None)
-        if thread is not None and thread.is_alive():
-            # the loop of a previous Start, e.g. waiting for the next scan
-            thread.join()
-        self.thread = threading.Thread(target=self.nxs_writer_service.start)
+        if thread is not None and thread.is_alive() and \
+                self.nxs_writer_service.is_running():
+            # already running
+            self.set_state(DevState.ON)
+            return
+        # running before the thread starts, i.e. a Stop which follows is
+        # not undone; a loop of a previous Start ends, e.g. when it gets
+        # its next scan
+        loop = self.nxs_writer_service.begin()
+        self.thread = threading.Thread(
+            target=self.nxs_writer_service.start, args=(loop,))
         self.thread.start()
         self.set_state(DevState.ON)
 
@@ -256,6 +267,12 @@ class NXSBlissWriter(Device):
     def delete_device(self):
         """Destructs the attributes and properties of the NXSBlissWriter."""
         self.Stop()
-        # the files closed before the server exits
-        self.nxs_writer_service.stop()
-        self.thread.join()
+        # the files closed before the server exits, but not for ever
+        end = time.monotonic() + DELETE_TIMEOUT
+        self.nxs_writer_service.stop(DELETE_TIMEOUT)
+        self.thread.join(max(0.0, end - time.monotonic()))
+        closing = self.nxs_writer_service.closing_writers()
+        if closing:
+            self.error_stream(
+                "NXSBlissWriter::delete_device() - %s scan writers still "
+                "close their files" % closing)

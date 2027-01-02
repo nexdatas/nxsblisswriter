@@ -123,6 +123,8 @@ class NXSWriterService:
         self.__error_lock = threading.Lock()
         #: (:obj:`dict`<:obj:`str`, :class:`ScanWriter`>) scan writers
         self.__sws = {}
+        #: (:obj:`object`) token of the running loop
+        self.__loop = None
         #: (:obj:`list`<:class:`ScanWriter`>) stopped scan writers which
         #:    still close their files
         self.__closing = []
@@ -142,13 +144,36 @@ class NXSWriterService:
         #: (:class:`threading.Lock`) lock of the datastore creation
         self.__datastore_lock = threading.Lock()
 
-    def start(self):
-        """ start writer service
+    def begin(self):
+        """ marks the service as running before its loop is started, e.g. in
+        another thread, i.e. a stop which follows is not undone by the loop
+
+        :returns: token of the loop, an older loop ends
+        :rtype: :obj:`object`
         """
         self.__running = True
         self.__error = False
-        timestamp = None
         self.__errors = []
+        self.__loop = object()
+        return self.__loop
+
+    def is_running(self):
+        """ provides if the service is running
+
+        :returns: if the service is running
+        :rtype: :obj:`bool`
+        """
+        return self.__running
+
+    def start(self, loop=None):
+        """ start writer service
+
+        :param loop: token of :meth:`begin`, a new one for None
+        :type loop: :obj:`object`
+        """
+        if loop is None:
+            loop = self.begin()
+        timestamp = None
 
         try:
             self.__get_datastore()
@@ -159,7 +184,8 @@ class NXSWriterService:
             self.__running = False
             return
 
-        while self.__running:
+        # a loop of a previous start ends, e.g. after a stop
+        while self.__running and self.__loop is loop:
             try:
                 try:
                     timestamp, key = self.__datastore.get_next_scan(
@@ -321,6 +347,16 @@ class NXSWriterService:
         """
         self.__running = False
         self.join_scans(stop=True, timeout=timeout)
+
+    def closing_writers(self):
+        """ provides the number of stopped scan writers which still close
+        their files
+
+        :returns: number of scan writers
+        :rtype: :obj:`int`
+        """
+        with self.__sws_lock:
+            return sum(1 for sw in self.__closing if sw.is_alive())
 
     def errors(self):
         """ list of errors

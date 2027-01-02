@@ -2901,6 +2901,36 @@ class PluginWriterTest(unittest.TestCase):
         self.assertLess(time.monotonic() - start, 2)
         self.assertEqual(opener.call_count, 2)
 
+    def test_open_retries_of_remote_lock(self):
+        # a lock error, e.g. of another host, which is not in /proc/locks
+        nxfl = NXSFile(FakeScan({}), pathlib.Path(self.fname), self.streams)
+        opener = MagicMock(side_effect=[
+            OSError("unable to lock file"), OSError("unable to lock file"),
+            "file"])
+        with patch.object(NXSFileModule, "is_locked", return_value=False):
+            self.assertEqual(nxfl.retry_open(opener), "file")
+        self.assertEqual(opener.call_count, 3)
+
+    def test_not_threadsafe_hdf5(self):
+        # no plugin writers with a HDF5 library which is not thread-safe
+        with patch.object(NXSFileModule, "hdf5_threadsafe",
+                          return_value=False):
+            frames = self.write("lima2")
+        self.assertEqual(FakePluginWriter.created, [])
+        self.assertTrue(any("not thread-safe" in m[1]
+                            for m in self.streams.messages))
+        with h5py.File(self.fname, "r") as fl:
+            self.assertEqual(fl["/entry/instrument/det01/data"][()].tolist(),
+                             np.concatenate(frames).tolist())
+
+    def test_threadsafe_checked_once(self):
+        with patch.object(NXSFileModule, "HDF5_THREADSAFE", None), \
+                patch.object(NXSFileModule, "check_hdf5_threadsafe",
+                             return_value=True) as check:
+            self.assertTrue(NXSFileModule.hdf5_threadsafe())
+            self.assertTrue(NXSFileModule.hdf5_threadsafe())
+        self.assertEqual(check.call_count, 1)
+
     def test_open_error_raised_once(self):
         # a file which is not locked: opened once
         nxfl = NXSFile(FakeScan({}), pathlib.Path(self.fname), self.streams)
@@ -3323,13 +3353,18 @@ class PluginWriterTest(unittest.TestCase):
                 nxfl = self.datadesc_scan(
                     {"c1": self.plugin_channels()["c1"]},
                     {"det01": stream}, passes=20)
-                # expired references: the view skipped, a scan error, the
-                # writer gets the next views
+                # expired references: a scan error, and no more views, as
+                # writers expect views without gaps, i.e. an incomplete
+                # dataset
                 self.assertEqual(len(nxfl.read_errors), lost)
                 # each view once
                 self.assertEqual(len(FakePluginWriter.created[0].data),
-                                 2 - lost)
-                self.assertEqual(nxfl.plugin_errors, [])
+                                 0 if lost else 2)
+                self.assertEqual(len(nxfl.plugin_errors), lost)
+                if lost:
+                    self.assertIn("incomplete", nxfl.plugin_errors[0])
+                    self.assertIn("references expired",
+                                  nxfl.plugin_errors[0])
                 os.remove(self.fname)
 
     def test_reference_stream_errors(self):
@@ -3550,6 +3585,20 @@ class DirectPluginWriterTest(PluginWriterTest):
         with h5py.File(self.fname, "r") as fl:
             self.assertEqual(fl["/entry/instrument/det01/data"].shape,
                              (1, 2, 2))
+
+    def test_direct_close_failure(self):
+        # not written with h5py into a file which cannot be closed
+        nxfls = []
+
+        def close(nxfl):
+            nxfl._NXSFile__mfile = FakeFailingClose(nxfl._NXSFile__mfile)
+            nxfls.append(nxfl)
+            with self.assertRaises(RuntimeError):
+                nxfl.close()
+        self.write("lima2", close=close)
+        self.assertTrue(any("not closed properly" in e
+                            for e in nxfls[0].plugin_errors))
+        self.assertIsNone(nxfls[0]._NXSFile__h5file)
 
     def test_direct_layout(self):
         # no separate file: the dataset of the writer and a virtual dataset

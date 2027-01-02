@@ -236,9 +236,30 @@ def hdf5_libraries():
             os.path.basename(path)))
 
 
+#: (:class:`threading.Lock`) lock of the checks of the HDF5 library
+SHARED_HDF5_LOCK = threading.Lock()
+
+#: (:obj:`bool`) the loaded HDF5 library is thread-safe, None if unknown
+HDF5_THREADSAFE = None
+
+
 def hdf5_threadsafe():
-    """ checks if the loaded HDF5 library is thread-safe, i.e. if h5py and
-    pninexus can call it from the scan threads
+    """ checks once if the loaded HDF5 library is thread-safe, i.e. if h5py
+    and pninexus can call it from the scan threads, e.g. the plugin writers
+    also with a separate file
+
+    :returns: False if one library is loaded and it is not thread-safe
+    :rtype: :obj:`bool`
+    """
+    global HDF5_THREADSAFE
+    with SHARED_HDF5_LOCK:
+        if HDF5_THREADSAFE is None:
+            HDF5_THREADSAFE = check_hdf5_threadsafe()
+        return HDF5_THREADSAFE
+
+
+def check_hdf5_threadsafe():
+    """ checks if the loaded HDF5 library is thread-safe
 
     :returns: False if one library is loaded and it is not thread-safe
     :rtype: :obj:`bool`
@@ -261,9 +282,6 @@ def hdf5_threadsafe():
 #: (:obj:`bool`) h5py and pninexus share the HDF5 library, None if unknown
 SHARED_HDF5 = None
 
-#: (:class:`threading.Lock`) lock of the check of the HDF5 library
-SHARED_HDF5_LOCK = threading.Lock()
-
 
 def shared_hdf5():
     """ checks once if h5py and pninexus share the HDF5 library, i.e. if a
@@ -275,6 +293,8 @@ def shared_hdf5():
     :rtype: :obj:`bool`
     """
     global SHARED_HDF5
+    # checked before the lock of the probe
+    hdf5_threadsafe()
     with SHARED_HDF5_LOCK:
         if SHARED_HDF5 is None:
             SHARED_HDF5 = probe_shared_hdf5()
@@ -905,13 +925,12 @@ class NXSFile:
             try:
                 return opener()
             except Exception as e:
-                locked = is_locked(fname)
-                if not locked and "lock" not in str(e).lower():
+                # a lock error, also of a lock of another host, e.g. on
+                # GPFS or NFS, which is not in /proc/locks
+                if "lock" not in str(e).lower() and not is_locked(fname):
                     # e.g. a damaged or read-only file
                     raise
-                if not locked or (
-                        self.stopping is not None and self.stopping()):
-                    # once more, as the lock could be released just now
+                if self.stopping is not None and self.stopping():
                     break
                 self._streams.warn(
                     "NXSFile::retry_open() - %s cannot be opened, "
@@ -1581,7 +1600,7 @@ class NXSFile:
                 "plugin is %s, no plugin writer"
                 % (getattr(stream, "name", ""), plugin, kind))
             return None
-        if h5py is None or load_plugin is None:
+        if h5py is None or load_plugin is None or not hdf5_threadsafe():
             if not self.__nowriters:
                 # once per scan
                 self.__nowriters = True
@@ -1589,7 +1608,10 @@ class NXSFile:
                     "NXSFile::plugin_writer() - the %s streams are not "
                     "written by their plugin writers: %s" % (
                         plugin, "h5py is not installed" if h5py is None
-                        else "blissdata >= 2.5 is not installed"))
+                        else "blissdata >= 2.5 is not installed"
+                        if load_plugin is None else
+                        "the HDF5 library of h5py and pninexus is not "
+                        "thread-safe"))
             return None
         # reported when the stream is prepared
         return plugin_writer_class(stream, errors=errors)
@@ -2807,6 +2829,12 @@ class NXSFile:
                 self.__failed_views.pop(ch["label"], None)
                 self.__read_failures.pop(ch["label"], None)
                 self.points_lost(ch["label"], e)
+                pw = self.__pwriters.get(ch["label"])
+                if pw is not None and not pw.get("failed"):
+                    # writers expect views without gaps, e.g. lima ones:
+                    # no more views, the dataset is reported as
+                    # incomplete
+                    pw["failed"] = "references expired: %s" % str(e)
                 retrying.add(ch["label"])
                 continue
             except Exception as e:
@@ -3969,9 +3997,19 @@ class NXSFile:
         except Exception as e:
             close_error = e
         self.__mfile = None
-        # with h5py, i.e. also if the nexus file is not closed with h5cpp;
-        # the nexus file is closed with the last of them
-        self.write_plugin_streams()
+        if close_error is not None and self.__direct and self.__pwriters:
+            # not with h5py into a file in a bad state
+            self.plugin_error(
+                "NXSFile::close() - the file is not closed properly, the "
+                "plugin streams %s are not written"
+                % ", ".join(sorted(self.__pwriters)))
+            self.drop_writers()
+            self.close_plugin_file()
+        else:
+            # with h5py, i.e. a separate file also if the nexus file is not
+            # closed with h5cpp; the nexus file is closed with the last of
+            # them
+            self.write_plugin_streams()
         if close_error is not None:
             raise close_error
         if root_error is not None:
