@@ -202,6 +202,25 @@ def item_paths(item, path="", paths=None):
     return paths
 
 
+def find_item(item, path):
+    """ provides the h5map item of a path
+
+    :param item: root group of the h5map
+    :type item: :obj:`any`
+    :param path: item path, e.g. ``/entry/instrument/det01``
+    :type path: :obj:`str`
+    :returns: h5map item or None
+    :rtype: :obj:`any`
+    """
+    for name in [nd for nd in (path or "").split("/") if nd]:
+        if item_type(item) != "group":
+            return None
+        item = (item.get("children") or {}).get(name)
+        if item is None:
+            return None
+    return item
+
+
 def select_h5map(h5maps, filenames):
     """ provides the h5map of one of the files
 
@@ -249,6 +268,10 @@ class H5MapWriter(object):
         self.streams = []
         #: (:obj:`set` <:obj:`str`>) paths of items and attributes
         self.paths = set()
+        #: (:obj:`set` <:obj:`str`>) paths of stream datasets written by
+        #:     others, e.g. by the writers of blissdata plugins after the
+        #:     scan, skipped by updates
+        self.skip_paths = set()
         #: (:obj:`dict` <:obj:`str`, :obj:`any`>) new h5map
         self.__new = h5map
 
@@ -303,6 +326,8 @@ class H5MapWriter(object):
             if item_type(old) == "group" else {}
         for name, child in (new.get("children") or {}).items():
             cpath = "%s/%s" % (path, name)
+            if cpath in self.skip_paths:
+                continue
             ochild = ochildren.get(name)
             exists = group.links.exists(name)
             if exists and _same(ochild, child):

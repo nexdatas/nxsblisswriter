@@ -14,6 +14,7 @@ NeXus Bliss Writer stores (meta)data from blissdata provided by NXSDataWriter
 """
 
 import threading
+import time
 
 from tango import DebugIt, DevState
 from tango.server import Device
@@ -23,6 +24,12 @@ from tango.server import attribute
 from tango.server import device_property
 
 from .NXSWriterService import NXSWriterService as NWS
+
+#: (:obj:`float`) time in seconds the Stop command waits for the scan
+#:    writers and the service loop, within the default timeout of tango
+#:    clients
+STOP_TIMEOUT = 2.0
+
 
 __all__ = ["NXSBlissWriter"]
 
@@ -63,6 +70,20 @@ class NXSBlissWriter(Device):
             - use _<scan number> as serialno of DefaultNeXusPath when
               the scan snapshot has no serialno, e.g. for Sardana scans
             - Type:'bool'
+        PluginWriters
+            - plugins of streams without the native writing, e.g. lima2,
+              written by the writers of their blissdata plugins
+              (blissdata >= 2.5), see PluginFile,
+              * for all plugins, none for no plugins; a writer which
+              buffers its data, i.e. not only frame references, keeps it
+              in memory until the end of the scan
+            - Type:'DevVarStringArray'
+        PluginFile
+            - file of the plugin writers: auto, i.e. the nexus file if
+              h5py and pninexus share the HDF5 library, otherwise as
+              separate, or separate, i.e. a file of their own linked by
+              the nexus file
+            - Type:'DevString'
     """
 
     # -----------------
@@ -125,6 +146,25 @@ class NXSBlissWriter(Device):
         "DefaultNeXusPath when the scan snapshot has no serialno, "
         "e.g. /scan_00012 for Sardana scans"
     )
+
+    PluginWriters = device_property(
+        dtype='DevVarStringArray',
+        default_value=["lima2"],
+        doc="plugins of streams without the native writing, e.g. lima2, "
+        "written by the writers of their blissdata plugins "
+        "(blissdata >= 2.5), see PluginFile, "
+        "* for all plugins, none for no plugins; a writer which buffers "
+        "its data, i.e. not only frame references, keeps it in memory "
+        "until the end of the scan"
+    )
+
+    PluginFile = device_property(
+        dtype='DevString',
+        default_value="auto",
+        doc="file of the plugin writers: auto, i.e. the nexus file if h5py "
+        "and pninexus share the HDF5 library, otherwise as separate, or "
+        "separate, i.e. a file of their own linked by the nexus file"
+    )
     # ----------
     # Attributes
     # ----------
@@ -152,7 +192,9 @@ class NXSBlissWriter(Device):
             self.VDSPlugins,
             self,
             requested_scans_only=self.SaveRequestedScansOnly,
-            serialno_from_scan_number=self.SerialNoFromScanNumber
+            serialno_from_scan_number=self.SerialNoFromScanNumber,
+            plugin_writers=list(self.PluginWriters or []),
+            plugin_file=self.PluginFile or "auto"
         )
         self.Start()
 
@@ -174,7 +216,22 @@ class NXSBlissWriter(Device):
     )
     @DebugIt()
     def Start(self):
-        self.thread = threading.Thread(target=self.nxs_writer_service.start)
+        thread = getattr(self, "thread", None)
+        if thread is not None and thread.is_alive() and \
+                self.nxs_writer_service.is_running():
+            # already running
+            self.set_state(DevState.ON)
+            return
+        # running before the thread starts, i.e. a Stop which follows is
+        # not undone; a loop of a previous Start ends, e.g. when it gets
+        # its next scan
+        loop = self.nxs_writer_service.begin()
+        self.thread = threading.Thread(
+            target=self.nxs_writer_service.start, args=(loop,))
+        # also the loops of previous Starts, which end when they get their
+        # next scan
+        self.threads = [th for th in getattr(self, "threads", [])
+                        if th.is_alive()] + [self.thread]
         self.thread.start()
         self.set_state(DevState.ON)
 
@@ -182,8 +239,13 @@ class NXSBlissWriter(Device):
     )
     @DebugIt()
     def Stop(self):
-        self.nxs_writer_service.stop()
-        self.thread.join()
+        # within the client timeout: the scan writers which still close
+        # their files and the loop waiting for the next scan are joined
+        # later
+        end = time.monotonic() + STOP_TIMEOUT
+        self.nxs_writer_service.stop(STOP_TIMEOUT)
+        for thread in getattr(self, "threads", None) or [self.thread]:
+            thread.join(max(0.0, end - time.monotonic()))
         self.set_state(DevState.OFF)
 
     @command(
@@ -206,4 +268,12 @@ class NXSBlissWriter(Device):
 
     def delete_device(self):
         """Destructs the attributes and properties of the NXSBlissWriter."""
+        # within the client timeout, e.g. of Init: the scan writers which
+        # still close their files finish in the background, also at the
+        # server exit, as their threads are not daemon threads
         self.Stop()
+        closing = self.nxs_writer_service.closing_writers()
+        if closing:
+            self.warn_stream(
+                "NXSBlissWriter::delete_device() - %s scan writers still "
+                "close their files in the background" % closing)

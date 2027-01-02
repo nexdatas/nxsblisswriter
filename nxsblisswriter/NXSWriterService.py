@@ -50,7 +50,8 @@ class NXSWriterService:
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
                  server=None, datastore=None, requested_scans_only=False,
-                 serialno_from_scan_number=False):
+                 serialno_from_scan_number=False, plugin_writers=True,
+                 plugin_file="auto"):
         """ constructor
 
         :param redis_url: blissdata redis url
@@ -81,6 +82,15 @@ class NXSWriterService:
         :param serialno_from_scan_number: use the scan number as serialno
                                           when the snapshot has no serialno
         :type serialno_from_scan_number: :obj:`bool`
+        :param plugin_writers: plugins of streams without the native
+                               writing, e.g. lima2, written by the
+                               writers of their blissdata plugins
+                               (blissdata >= 2.5), True for the default
+                               plugins, ``*`` for all plugins
+        :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
+        :param plugin_file: mode of the file of the plugin writers:
+                            ``auto`` or ``separate``
+        :type plugin_file: :obj:`str`
         """
         #: (:class:`StreamSet` or :class:`tango.LatestDeviceImpl`) stream set
         self._streams = StreamSet(weakref.ref(server) if server else None)
@@ -113,8 +123,17 @@ class NXSWriterService:
         self.__error_lock = threading.Lock()
         #: (:obj:`dict`<:obj:`str`, :class:`ScanWriter`>) scan writers
         self.__sws = {}
+        #: (:obj:`object`) token of the running loop
+        self.__loop = None
+        #: (:obj:`list`<:class:`ScanWriter`>) stopped scan writers which
+        #:    still close their files
+        self.__closing = []
         #: (:obj:`bool`) use the scan number as serialno by default
         self.__serialno_from_scan_number = serialno_from_scan_number
+        #: (:obj:`bool`) streams of other plugins written by their writers
+        self.__plugin_writers = plugin_writers
+        #: (:obj:`str`) mode of the file of the plugin writers
+        self.__plugin_file = plugin_file
         #: (:obj:`bool`) write only scans requested with save_scan
         self.__requested_scans_only = requested_scans_only
         #: (:class:`collections.deque` <:obj:`str`>) keys of the last
@@ -125,13 +144,37 @@ class NXSWriterService:
         #: (:class:`threading.Lock`) lock of the datastore creation
         self.__datastore_lock = threading.Lock()
 
-    def start(self):
-        """ start writer service
+    def begin(self):
+        """ marks the service as running before its loop is started, e.g. in
+        another thread, i.e. a stop which follows is not undone by the loop
+
+        :returns: token of the loop, an older loop ends
+        :rtype: :obj:`object`
         """
         self.__running = True
-        self.__error = False
+        with self.__error_lock:
+            self.__error = False
+            self.__errors = []
+        self.__loop = object()
+        return self.__loop
+
+    def is_running(self):
+        """ provides if the service is running
+
+        :returns: if the service is running
+        :rtype: :obj:`bool`
+        """
+        return self.__running
+
+    def start(self, loop=None):
+        """ start writer service
+
+        :param loop: token of :meth:`begin`, a new one for None
+        :type loop: :obj:`object`
+        """
+        if loop is None:
+            loop = self.begin()
         timestamp = None
-        self.__errors = []
 
         try:
             self.__get_datastore()
@@ -139,10 +182,13 @@ class NXSWriterService:
             self.__error = True
             with self.__error_lock:
                 self.__errors.append(str(e))
-            self.__running = False
+            if self.__loop is loop:
+                # not a loop of a later start
+                self.__running = False
             return
 
-        while self.__running:
+        # a loop of a previous start ends, e.g. after a stop
+        while self.__running and self.__loop is loop:
             try:
                 try:
                     timestamp, key = self.__datastore.get_next_scan(
@@ -150,7 +196,8 @@ class NXSWriterService:
                     )
                 except NoScanAvailable:
                     continue
-                if self.__requested_scans_only:
+                if self.__requested_scans_only or self.__loop is not loop:
+                    # e.g. a loop of a previous start
                     continue
                 scan = self.__datastore.load_scan(key)
                 if self.__session in ["__all__", scan.session]:
@@ -178,13 +225,21 @@ class NXSWriterService:
         :type key: :obj:`str`
         :param scan: blissdata scan
         :type scan: :class:`Scan`
-        :returns: True if a new scan writer is started
+        :returns: True if a new scan writer is started or the scan is already
+                  written, False if the service is stopped
         :rtype: :obj:`bool`
         """
         self.join_scans()
         with self.__sws_lock:
-            if key in self.__written_keys:
+            if not self.__running:
+                # e.g. stopped after the scan has arrived: join_scans of
+                # stop has taken the writers in this lock
+                self._streams.warn(
+                    "NXSWriterService::write_scan %s refused: the service "
+                    "is stopped" % key)
                 return False
+            if key in self.__written_keys:
+                return True
             self.__written_keys.append(key)
             sw = ScanWriter(
                 scan, self._streams,
@@ -194,7 +249,10 @@ class NXSWriterService:
                 self.__vmaps_shape_plugins,
                 self.__vds_plugins,
                 self.__serialno_from_scan_number,
+                plugin_writers=self.__plugin_writers,
+                plugin_file=self.__plugin_file,
             )
+            sw.key = key
             self.__sws[key] = sw
             sw.start()
         return True
@@ -231,28 +289,58 @@ class NXSWriterService:
                 "NXSWriterService::save_scan %s refused: "
                 "saving not requested" % key)
             return False
-        self.__write_scan(key, scan)
-        return True
+        # e.g. refused if the service is stopped meanwhile
+        return self.__write_scan(key, scan)
 
-    def join_scans(self, stop=False):
+    def join_scans(self, stop=False, timeout=None):
         """ join scans  which are stopped
+
+        Writers which still close their files, e.g. wait for another scan
+        of the file, are joined later, or with the stop flag waited for,
+        at most the timeout, then they are joined later.
 
         :param stop: stop all scans flag
         :type stop: :obj:`bool`
+        :param timeout: time in seconds to wait for the stopped writers,
+                        None for no limit
+        :type timeout: :obj:`float`
         """
         stopped = []
         with self.__sws_lock:
             for key in list(self.__sws.keys()):
                 sw = self.__sws[key]
                 if stop:
+                    sw.stopping = True
                     sw.running = False
-                if not sw.running:
+                if not sw.running and (stop or not sw.is_alive()):
                     stopped.append(self.__sws.pop(key))
+            stopped.extend(self.__closing)
+            self.__closing = []
+        end = None if timeout is None else time.monotonic() + timeout
         for sw in stopped:
+            # its last errors are added when the file is closed
+            if end is not None:
+                sw.join(max(0, end - time.monotonic()))
+            else:
+                # the writers which still close their files not waited for
+                # without the stop flag
+                sw.join(None if stop else 0)
+            if sw.is_alive():
+                # e.g. its plugin writers still write
+                with self.__sws_lock:
+                    self.__closing.append(sw)
+                continue
+            if getattr(sw, "skipped", False):
+                # no file: the scan is not written yet
+                with self.__sws_lock:
+                    if sw.key in self.__written_keys:
+                        self.__written_keys.remove(sw.key)
+                self._streams.info(
+                    "NXSWriterService::join_scans %s not written: stopped "
+                    "before the scan was prepared" % sw.key)
             if sw.error:
                 with self.__error_lock:
                     self.__errors.extend(sw.errors[:])
-            sw.join()
 
     def get_status(self):
         """ get writer service status
@@ -263,16 +351,33 @@ class NXSWriterService:
             status = "is RUNNING" if self.__running else "is STOPPED"
         return "NXSBlissWriter %s" % status
 
-    def stop(self):
+    def stop(self, timeout=None):
         """ stop writer service
+
+        :param timeout: time in seconds to wait for the scan writers, which
+            are joined later, e.g. by :meth:`errors`, None for no limit
+        :type timeout: :obj:`float`
         """
         self.__running = False
-        self.join_scans(stop=True)
+        self.join_scans(stop=True, timeout=timeout)
+
+    def closing_writers(self):
+        """ provides the number of stopped scan writers which still close
+        their files
+
+        :returns: number of scan writers
+        :rtype: :obj:`int`
+        """
+        with self.__sws_lock:
+            return sum(1 for sw in self.__closing if sw.is_alive())
 
     def errors(self):
         """ list of errors
         """
         errors = []
+        if self.__closing:
+            # the errors of the stopped writers which have finished
+            self.join_scans()
         with self.__error_lock:
             errors = self.__errors[:]
         return errors
@@ -285,7 +390,8 @@ class ScanWriter(threading.Thread):
                  "instrument:NXinstrument/collection",
                  point_sleep_time=0.01,
                  vmaps_shape_plugins=None, vds_plugins=None,
-                 serialno_from_scan_number=False):
+                 serialno_from_scan_number=False, plugin_writers=True,
+                 plugin_file="auto"):
         """ constructor
 
         :param scan: blissdata redis url
@@ -305,6 +411,14 @@ class ScanWriter(threading.Thread):
         :param serialno_from_scan_number: use the scan number as serialno
                                           when the snapshot has no serialno
         :type serialno_from_scan_number: :obj:`bool`
+        :param plugin_writers: plugins of streams without the native
+                               writing, e.g. lima2, written by the
+                               writers of their blissdata plugins
+                               (blissdata >= 2.5), True for the default
+                               plugins, ``*`` for all plugins
+        :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
+        :param plugin_file: mode of the file of the plugin writers
+        :type plugin_file: :obj:`str`
         """
         threading.Thread.__init__(self)
         #: (:class:`Scan`) blissdata scan
@@ -313,6 +427,8 @@ class ScanWriter(threading.Thread):
         self._streams = streams
         #: (:obj:`bool`) service running flag
         self.running = True
+        #: (:obj:`bool`) the service is stopped
+        self.stopping = False
         #: (:obj:`bool`) service error flag
         self.error = False
         #: (:obj:`int`) scan timeout in seconds
@@ -327,21 +443,33 @@ class ScanWriter(threading.Thread):
         self.__vds_plugins = vds_plugins or list(VDS_PLUGINS)
         #: (:obj:`bool`) use the scan number as serialno by default
         self.__serialno_from_scan_number = serialno_from_scan_number
+        #: (:obj:`bool`) streams of other plugins written by their writers
+        self.__plugin_writers = plugin_writers
+        #: (:obj:`str`) mode of the file of the plugin writers
+        self.__plugin_file = plugin_file
         #: (:obj:`list`<:obj:`str`>) error list
         self.errors = []
         #: (:class:`threading.Lock`) threading lock
         self.error_lock = threading.Lock()
+        #: (:obj:`str`) blissdata scan key
+        self.key = None
+        #: (:obj:`bool`) stopped before the file is created
+        self.skipped = False
 
     def run(self):
         """ write scan data
 
         """
-        self.running = True
+        # running is set in the constructor, i.e. not after a stop
         nxsfl = None
         try:
             while self._scan.state < ScanState.PREPARED and self.running:
                 time.sleep(self.__point_sleep_time)
                 self._scan.update()
+            if not self.running:
+                # stopped before the file is created: can be written again
+                self.skipped = True
+                return
             if not saving_requested(self._scan.info):
                 self._streams.info(
                     "NXSWriterService::write_scan SKIP: %s "
@@ -357,7 +485,10 @@ class ScanWriter(threading.Thread):
                 self.__default_nexus_path,
                 self.__vmaps_shape_plugins,
                 self.__vds_plugins,
-                self.__serialno_from_scan_number
+                self.__serialno_from_scan_number,
+                plugin_writers=self.__plugin_writers,
+                stopping=lambda: self.stopping,
+                plugin_file=self.__plugin_file
             )
 
             if nxsfl is None:
@@ -380,7 +511,14 @@ class ScanWriter(threading.Thread):
                     time.sleep(self.__point_sleep_time)
                 except EndOfStream:
                     break
-                except Exception:
+                except Exception as e:
+                    self.error = True
+                    with self.error_lock:
+                        self.errors.append(
+                            "the scan points are not written: %s" % str(e))
+                    self._streams.error(
+                        "NXSWriterService::write_scan SCAN POINT: %s %s"
+                        % (self._scan.number, str(e)))
                     break
             counter = 0
             while self._scan.state < ScanState.CLOSED and self.running:
@@ -409,9 +547,17 @@ class ScanWriter(threading.Thread):
                 if nxsfl is not None:
                     nxsfl.close()
             except Exception as e:
+                self.error = True
                 with self.error_lock:
                     self.errors.append(str(e))
                 self._streams.error("NXSWriterService::error %s" % str(e))
+            # channels and plugin streams which are not written or incomplete
+            for name in ("read_errors", "plugin_errors"):
+                errors = getattr(nxsfl, name, None)
+                if isinstance(errors, list) and errors:
+                    self.error = True
+                    with self.error_lock:
+                        self.errors.extend(errors)
             self.running = False
 
 

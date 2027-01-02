@@ -95,6 +95,10 @@ SETUPDATA = dict(
         'Programming Language :: Python :: 3.15',
     ],
     install_requires=install_requires,
+    extras_require={
+        # streams written by the writers of their blissdata plugins
+        'plugins': ['h5py', 'blissdata>=2.5'],
+    },
     entry_points={
         'console_scripts':
         'NXSBlissWriter = nxsblisswriter:main'},

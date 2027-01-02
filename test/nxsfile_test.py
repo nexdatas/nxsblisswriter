@@ -158,6 +158,7 @@ class NXSFileTest(unittest.TestCase):
   </group>
  </group>
  <group type="NXdata" name="data">
+  <attribute name="signal" type="NX_CHAR">static</attribute>
   <link name="static" target="/scan_00012/instrument/pilatus/counts"/>
   <link name="init_link">
    <strategy mode="INIT"/>
@@ -206,6 +207,8 @@ class NXSFileTest(unittest.TestCase):
             nxfl.write_init_snapshot()
             with h5py.File(str(fpath), "r") as fl:
                 data = fl["scan_00012/data"]
+                # the signal of NXdata, as in NeXus
+                self.assertEqual(data.attrs["signal"], "static")
                 self.assertEqual(
                     data.get("init_link", getlink=True).path,
                     "/scan_00012/instrument/pilatus/counts")
@@ -383,7 +386,8 @@ class NXSFileTest(unittest.TestCase):
             # create_groupfield builds the intermediate NX groups
             mca = nxfl.create_groupfield(
                 root,
-                ["entry:NXentry", "instrument:NXinstrument", "mca"],
+                ["entry:NXentry", "instrument:NXinstrument",
+                 "mca:NXdetector", "data"],
                 "float64", value=None, shape=[0, 10], chunk=[1, 10])
             self.assertEqual(len(mca.dataspace.current_dimensions), 2)
 
@@ -411,7 +415,8 @@ class NXSFileTest(unittest.TestCase):
             nxfl.create_file_structure()
             root = nxfl._NXSFile__mfile.root()
             data = nxfl.create_groupfield(
-                root, ["entry:NXentry", "ct01"],
+                root, ["entry:NXentry", "instrument:NXinstrument",
+                       "ct01:NXdetector", "data"],
                 "float64", value=None, shape=[0], chunk=[1])
 
             nxfl.add_attributes(data, {
