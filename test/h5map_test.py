@@ -65,6 +65,12 @@ except ImportError:
     from blissdata.redis_engine.exceptions import EndOfStream
 
 
+def broken_reads(number, duration=0):
+    """ the limits of failed reads in a row """
+    return patch.multiple(NXSFileModule, BROKEN_READS=number,
+                          BROKEN_READ_TIME=duration)
+
+
 class FakeScan(object):
     """ blissdata scan replacement
     """
@@ -1082,6 +1088,26 @@ class FakeFlakyStream(FakeStream):
         return cursor
 
 
+class FakeFailingData(object):
+    """ a view whose data cannot be read ``stream.failures`` times, e.g.
+    of detector files written later
+    """
+
+    def __init__(self, stream, data):
+        self.__stream = stream
+        self.__data = data
+
+    def get_data(self):
+        if self.__stream.failures:
+            self.__stream.failures -= 1
+            raise OSError("no detector file")
+        return self.__data
+
+    def get_references(self):
+        # e.g. of lima-like streams
+        return self.get_data()
+
+
 class FakeMovingStream(FakeStream):
     """ a stream whose cursor moves on although its data cannot be read:
     ``failures`` times, in the view (``view=True``) or in get_data
@@ -1100,11 +1126,10 @@ class FakeMovingStream(FakeStream):
         def moving(*args, **kwargs):
             data = read()
             if cursor._ll_index == 2 and self.failures:
-                self.failures -= 1
                 if self.view:
+                    self.failures -= 1
                     raise RuntimeError("no view")
-                data = MagicMock()
-                data.get_data.side_effect = OSError("no detector file")
+                return FakeFailingData(self, data.get_data())
             return data
         if self.known:
             cursor.read = moving
@@ -2051,7 +2076,7 @@ class PluginWriterTest(unittest.TestCase):
         self.assertEqual([m for m in self.errors()
                           if "create_file_structure" not in m[1]], [])
         self.assertEqual(nxfl.read_errors, [])
-        self.assertTrue(any("failure 2 of" in m[1]
+        self.assertTrue(any("failure 2 for" in m[1]
                             for m in self.streams.messages))
         with h5py.File(self.fname, "r") as fl:
             self.assertEqual(fl["/entry/instrument/det01"][()].tolist(),
@@ -2062,7 +2087,7 @@ class PluginWriterTest(unittest.TestCase):
         # before is written
         frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2),
                   np.arange(8, 12, dtype="uint16").reshape(1, 2, 2)]
-        with patch.object(NXSFileModule, "BROKEN_READS", 3):
+        with broken_reads(3):
             nxfl = self.datadesc_scan(
                 self.plugin_channels(),
                 {"det01": FakeFlakyStream(frames, dtype="uint16",
@@ -2095,16 +2120,58 @@ class PluginWriterTest(unittest.TestCase):
                              [])
 
     def test_one_decision_per_stream(self):
+        # a writer which cannot be loaded: a scan error when the stream is
+        # prepared, once
         def broken(name):
             raise ImportError("no writer")
         nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
         stream = FakeStream([], plugin="lima2")
-        with patch.object(NXSFileModule, "load_plugin", side_effect=broken):
+        with patch.object(NXSFileModule, "load_plugin",
+                          side_effect=broken) as load:
             self.assertIsNone(nxfl.plugin_writer(stream, "det01"))
-            self.assertIsNone(nxfl.plugin_writer(stream, "det01"))
-        self.assertEqual(
-            len([m for m in self.streams.messages if "no writer" in m[1]]),
-            1)
+            self.assertEqual(
+                [m for m in self.streams.messages if "no writer" in m[1]],
+                [])
+            for _ in range(2):
+                self.assertIsNone(
+                    nxfl.plugin_writer(stream, "det01", report=True))
+            self.assertEqual(load.call_count, 1)
+        self.assertEqual(len(nxfl.plugin_errors), 1)
+        self.assertIn("det01", nxfl.plugin_errors[0])
+        self.assertIn("no writer", nxfl.plugin_errors[0])
+
+    def test_writer_not_loaded(self):
+        # the stream written natively, with a scan error
+        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2)]
+        for h5map in (False, True):
+            with self.subTest(h5map=h5map):
+                if os.path.exists(self.fname):
+                    os.remove(self.fname)
+                self.streams.messages = []
+                nxfls = []
+
+                def close(nxfl):
+                    nxfls.append(nxfl)
+                    nxfl.close()
+                with patch.object(NXSFileModule, "load_plugin",
+                                  side_effect=ImportError("no writer")):
+                    if h5map:
+                        self.write("lima2", frames=frames, close=close)
+                    else:
+                        nxfl = self.datadesc_scan(
+                            self.plugin_channels(),
+                            {"det01": FakeStream(
+                                frames, dtype="uint16", shape=(2, 2),
+                                plugin="lima2"),
+                             "mot01": FakeStream([np.array([0.0, 0.5])])})
+                if h5map:
+                    nxfl = nxfls[0]
+                self.assertEqual(len(nxfl.plugin_errors), 1)
+                self.assertIn("no writer", nxfl.plugin_errors[0])
+                with h5py.File(self.fname, "r") as fl:
+                    self.assertEqual(
+                        fl["/entry/instrument/det01"][()].tolist(),
+                        frames[0].tolist())
 
     def test_init_snapshot_on_plugin_path(self):
         # INIT items at the plugin path wait for prepareChannels: the
@@ -2352,7 +2419,7 @@ class PluginWriterTest(unittest.TestCase):
         # an append failure before the read failures is reported as well
         frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2),
                   np.arange(8, 12, dtype="uint16").reshape(1, 2, 2)]
-        with patch.object(NXSFileModule, "BROKEN_READS", 2):
+        with broken_reads(2):
             nxfl = self.datadesc_scan(
                 self.plugin_channels(),
                 {"det01": FakeFlakyStream(frames * 2, good=2,
@@ -2541,18 +2608,52 @@ class PluginWriterTest(unittest.TestCase):
                 self.assertEqual(nxfl.read_errors, [])
                 self.assertEqual(data, np.concatenate(frames).tolist())
                 # for good: a scan error, no shifted points
-                with patch.object(NXSFileModule, "BROKEN_READS", 4):
+                with broken_reads(4):
                     nxfl, data, frames = self.moving_scan(
                         plugin, failures=100, view=view)
                 self.assertEqual(len(nxfl.read_errors), 1)
                 self.assertEqual(data, frames[0].tolist())
 
     def test_failed_read_unknown_cursor(self):
-        # a cursor which cannot be moved back: a scan error at once
+        # a cursor which cannot be moved back: the data of the view read
+        # again
+        for plugin in ("default", "lima2"):
+            with self.subTest(plugin=plugin):
+                nxfl, data, frames = self.moving_scan(
+                    plugin, failures=3, view=False, known=False)
+                self.assertEqual(nxfl.read_errors, [])
+                self.assertEqual(data, np.concatenate(frames).tolist())
+        # no view: the channel may miss points, the next ones are written
         nxfl, data, frames = self.moving_scan(
             "default", failures=1, known=False)
         self.assertEqual(len(nxfl.read_errors), 1)
-        self.assertEqual(data, frames[0].tolist())
+        self.assertIn("may miss points", nxfl.read_errors[0])
+        self.assertEqual(data, np.concatenate(
+            [frames[0], frames[2]]).tolist())
+
+    def test_failed_reads_of_late_data(self):
+        # e.g. detector files written later: read until the failures last
+        # BROKEN_READ_TIME
+        frames = [np.arange(8, dtype="uint16").reshape(2, 2, 2),
+                  np.arange(8, 12, dtype="uint16").reshape(1, 2, 2)]
+        for duration, errors in ((60, 0), (0, 1)):
+            with self.subTest(duration=duration):
+                if os.path.exists(self.fname):
+                    os.remove(self.fname)
+                with broken_reads(2, duration):
+                    nxfl = self.datadesc_scan(
+                        self.plugin_channels(),
+                        {"det01": FakeFlakyStream(
+                            frames, failures=6, dtype="uint16",
+                            shape=(2, 2), plugin="lima2"),
+                         "mot01": FakeStream([np.array([0.0, 0.5])])},
+                        passes=20)
+                self.assertEqual(len(nxfl.read_errors), errors)
+                with h5py.File(self.fname, "r") as fl:
+                    self.assertEqual(
+                        fl["/entry/instrument/det01"][()].tolist(),
+                        (frames[0] if errors
+                         else np.concatenate(frames)).tolist())
 
     def test_real_cursor_position(self):
         # the attributes of the installed blissdata
@@ -2665,8 +2766,8 @@ class PluginWriterTest(unittest.TestCase):
 
     def test_scans_of_one_file(self):
         # the plugin writers of a scan wait for the next scan, which has
-        # the file open; a scan started then is not blocked, one started
-        # while they write waits for them
+        # the file open; a scan started while they wait or write waits for
+        # them
         order = []
         scans = [NXSFile(FakeScan({}), self.fname, self.streams)
                  for _ in range(3)]
@@ -2689,15 +2790,15 @@ class PluginWriterTest(unittest.TestCase):
                    threading.Thread(target=third, daemon=True)]
         threads[0].start()
         self.assertTrue(waiting.wait(10))
-        access.enter("f", scans[2])
-        access.leave("f", scans[2])
+        threads[1].start()
         # another file is not blocked
         access.enter("g", scans[2])
         access.leave("g", scans[2])
+        time.sleep(0.1)
         self.assertFalse(writing.is_set())
+        self.assertEqual(order, [])
         access.leave("f", scans[1])
         self.assertTrue(writing.wait(10))
-        threads[1].start()
         time.sleep(0.1)
         self.assertEqual(order, [])
         go.set()
@@ -2709,6 +2810,89 @@ class PluginWriterTest(unittest.TestCase):
         with access.exclusive("f", scans[0]):
             order.append("again")
         self.assertEqual(order[-1], "again")
+
+    def test_waiting_scan_stopped(self):
+        # a scan which waits for the plugin writers of another scan: not
+        # waiting when the service is stopped
+        scans = [NXSFile(FakeScan({}), self.fname, self.streams)
+                 for _ in range(3)]
+        access = NXSFileModule.FileAccess()
+        access.enter("f", scans[0])
+        access.enter("f", scans[1])
+        waiting, go = threading.Event(), threading.Event()
+        errors = []
+
+        def plugins():
+            with access.exclusive("f", scans[0], waiting.set):
+                go.wait(10)
+
+        def third():
+            try:
+                access.enter("f", scans[2], go.is_set)
+            except TimeoutError as e:
+                errors.append(str(e))
+        threads = [threading.Thread(target=plugins, daemon=True),
+                   threading.Thread(target=third, daemon=True)]
+        threads[0].start()
+        self.assertTrue(waiting.wait(10))
+        threads[1].start()
+        start = time.monotonic()
+        go.set()
+        threads[1].join(10)
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertEqual(len(errors), 1)
+        access.leave("f", scans[1])
+        threads[0].join(10)
+        self.assertFalse(threads[0].is_alive())
+
+    def test_scan_which_does_not_end(self):
+        # the plugin writers wait at most EXCLUSIVE_WAIT_TIME
+        scans = [NXSFile(FakeScan({}), self.fname, self.streams)
+                 for _ in range(3)]
+        access = NXSFileModule.FileAccess()
+        access.enter("f", scans[0])
+        access.enter("f", scans[1])
+        with patch.object(NXSFileModule, "EXCLUSIVE_WAIT_TIME", 0.2):
+            with self.assertRaises(TimeoutError) as cm:
+                with access.exclusive("f", scans[0]):
+                    pass
+        self.assertIn("after 0.2 s", str(cm.exception))
+        # the next scans are not blocked
+        access.enter("f", scans[2])
+        access.leave("f", scans[2])
+
+    def test_stopping_of_created_file(self):
+        # the stopping flag before the file is opened
+        stopping = MagicMock(return_value=False)
+        nxfl = create_nexus_file(
+            self.scan(h5map=self.det_h5map(), streams={}), self.streams,
+            stopping=stopping)
+        self.assertIs(nxfl.stopping, stopping)
+        nxfl.close()
+
+    def test_relative_links_of_plugin_copy(self):
+        # a relative soft link at a further location, resolved from its
+        # group
+        self.assertEqual(NXSFile.link_path("/entry/data/d", "../det/data"),
+                         "/entry/det/data")
+        self.assertEqual(NXSFile.link_path("/entry/data/d", "/a/b"), "/a/b")
+        nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
+        with h5py.File(self.fname, "w") as fl:
+            fl.create_dataset("/entry/det/data", data=[1, 2])
+            fl.create_group("/entry/data")
+            fl["/entry/data/valid"] = h5py.SoftLink("../det/data")
+            fl["/entry/data/dangling"] = h5py.SoftLink("../det/missing")
+            for name in ("valid", "dangling"):
+                nxfl.write_plugin_copy(
+                    fl, {"h5path": "/entry/data/" + name, "desc": {},
+                         "h5map": None, "source": "det01"}, None)
+            self.assertIsNotNone(fl.get("/entry/data/valid", getlink=True))
+            self.assertIsNone(fl.get("/entry/data/dangling", getlink=True))
+            # not dangling links
+            fl["/entry/data/rel"] = h5py.SoftLink("../det/missing")
+            nxfl.remove_dangling_links(fl, ["/entry/det/missing"])
+            self.assertIsNone(fl.get("/entry/data/rel", getlink=True))
+            self.assertIsNotNone(fl.get("/entry/data/valid", getlink=True))
 
     def test_overlapping_scans_of_one_file(self):
         # scan 2 appends to the file before scan 1 is closed
@@ -2893,7 +3077,8 @@ class PluginWriterTest(unittest.TestCase):
                 nxfl = NXSFile(FakeScan({}), self.fname, self.streams)
                 with patch.object(NXSFile, "raw_cursor",
                                   return_value=cursor), \
-                        patch.object(NXSFileModule, "REF_RETRY_DELAY", 0):
+                        patch.object(NXSFileModule, "REF_RETRY_DELAY", 0), \
+                        broken_reads(10):
                     nxfl.add_ref_stream("ref", FakeRefStream([], {}), [])
                     self.assertEqual(nxfl.read_refs(), {"ref"})
                     nxfl.read_last_refs()

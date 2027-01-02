@@ -25,6 +25,7 @@ import gc
 import threading
 import time
 import pathlib
+import posixpath
 import weakref
 from pninexus import nexus, h5cpp
 import xml.etree.ElementTree as et
@@ -156,8 +157,13 @@ NATIVE_PLUGINS = ["default", None]
 PLUGIN_WRITERS = ["lima2"]
 
 #: (:obj:`int`) failed reads of a channel in a row, after which the
-#:    channel is not read any more
+#:    channel is not read any more, if they last :data:`BROKEN_READ_TIME`
 BROKEN_READS = 10
+
+#: (:obj:`float`) time in seconds of failed reads of a channel in a row,
+#:    after which the channel is not read any more, e.g. so that frames of
+#:    detector files written later are read
+BROKEN_READ_TIME = 120.0
 
 #: (:obj:`float`) delay in seconds of repeated reads of the last references
 REF_RETRY_DELAY = 0.2
@@ -173,6 +179,10 @@ READ_TIMEOUT = 1.0
 #: (:obj:`float`) time in seconds to wait for the other scans of a file when
 #:    the service is stopped
 STOP_WAIT_TIME = 10.0
+
+#: (:obj:`float`) time in seconds the plugin writers wait for the other
+#:    scans of a file, e.g. for a scan which does not end
+EXCLUSIVE_WAIT_TIME = 3600.0
 
 #: (:obj:`int`) retries of opening an existing file, e.g. for the plugin
 #:    writers
@@ -221,6 +231,9 @@ class FileAccess(object):
         self.__users = {}
         #: (:obj:`set` <:obj:`str`>) files open by the plugin writers
         self.__exclusive = set()
+        #: (:obj:`dict` <:obj:`str`, :obj:`int`>) plugin writers waiting
+        #:    for the files, the scans which start later wait for them
+        self.__pending = {}
 
     def __remove(self, path, owner=None):
         """ removes an object and the deleted ones, in the condition """
@@ -232,17 +245,25 @@ class FileAccess(object):
             self.__users.pop(path, None)
         return users
 
-    def enter(self, path, owner):
-        """ waits for the plugin writers before the file is opened
+    def enter(self, path, owner, stopping=None):
+        """ waits for the plugin writers before the file is opened, also
+        for the ones which wait for the other scans of the file
 
         :param path: file path
         :type path: :obj:`str`
         :param owner: object which opens the file
         :type owner: :class:`NXSFile`
+        :param stopping: provides if the service is stopped, then the file
+                         is not opened
+        :type stopping: `callable`
         """
         with self.__condition:
-            while path in self.__exclusive:
-                self.__condition.wait()
+            while path in self.__exclusive or self.__pending.get(path):
+                if stopping is not None and stopping():
+                    raise TimeoutError(
+                        "the file is used by the plugin writers of another "
+                        "scan and the service is stopped")
+                self.__condition.wait(0.5)
             self.__users.setdefault(path, []).append(weakref.ref(owner))
 
     def leave(self, path, owner):
@@ -260,8 +281,8 @@ class FileAccess(object):
     @contextlib.contextmanager
     def exclusive(self, path, owner, waiting=None, stopping=None):
         """ the closed file for the plugin writers, when the other scans
-        have closed it; scans which start before, e.g. while a scan does not
-        end, are not blocked, scans which start later wait for it
+        have closed it, but at most :data:`EXCLUSIVE_WAIT_TIME`; scans which
+        start while they wait or write wait for them
 
         :param path: file path
         :type path: :obj:`str`
@@ -281,16 +302,28 @@ class FileAccess(object):
                 gc.collect()
             if self.__remove(path) and waiting is not None:
                 waiting()
-            end = None
-            while path in self.__exclusive or self.__remove(path):
-                if stopping is not None and stopping():
-                    if end is None:
-                        end = time.monotonic() + STOP_WAIT_TIME
-                    elif time.monotonic() > end:
+            self.__pending[path] = self.__pending.get(path, 0) + 1
+            try:
+                end = None
+                last = time.monotonic() + EXCLUSIVE_WAIT_TIME
+                while path in self.__exclusive or self.__remove(path):
+                    if stopping is not None and stopping():
+                        if end is None:
+                            end = time.monotonic() + STOP_WAIT_TIME
+                        elif time.monotonic() > end:
+                            raise TimeoutError(
+                                "the file is still open by another scan")
+                    if time.monotonic() > last:
                         raise TimeoutError(
-                            "the file is still open by another scan")
-                self.__condition.wait(0.5)
-            self.__exclusive.add(path)
+                            "the file is still open by another scan after "
+                            "%s s" % EXCLUSIVE_WAIT_TIME)
+                    self.__condition.wait(0.5)
+                self.__exclusive.add(path)
+            finally:
+                self.__pending[path] -= 1
+                if not self.__pending[path]:
+                    self.__pending.pop(path)
+                self.__condition.notify_all()
         try:
             yield
         finally:
@@ -325,7 +358,7 @@ def plugin_writer_plugins(plugin_writers):
             str(pl).strip().lower() != "none"]
 
 
-def plugin_writer_class(stream, streams=None):
+def plugin_writer_class(stream, streams=None, errors=None):
     """ provides the writer class of the blissdata plugin of a stream,
     i.e. ``writer_cls`` of the plugin module (blissdata >= 2.5)
 
@@ -333,6 +366,8 @@ def plugin_writer_class(stream, streams=None):
     :type stream: :class:`blissdata.streams.BaseStream`
     :param streams: logs, e.g. of a broken plugin
     :type streams: :class:`StreamSet` or :class:`tango.LatestDeviceImpl`
+    :param errors: gets the error if the writer cannot be loaded
+    :type errors: :obj:`list` <:obj:`str`>
     :returns: writer class or None
     :rtype: :obj:`type`
     """
@@ -345,6 +380,8 @@ def plugin_writer_class(stream, streams=None):
         module = load_plugin(plugin)
         return getattr(module, "writer_cls", None) if module else None
     except Exception as e:
+        if errors is not None:
+            errors.append(str(e))
         if streams is not None:
             streams.warn(
                 "plugin_writer_class() - the writer of the %s plugin "
@@ -614,7 +651,8 @@ def create_nexus_file(scan,
                       vmaps_shape_plugins=None,
                       vds_plugins=None,
                       serialno_from_scan_number=False,
-                      plugin_writers=True):
+                      plugin_writers=True,
+                      stopping=None):
     """ open nexus file
 
     :param scan: blissdata scan
@@ -635,6 +673,8 @@ def create_nexus_file(scan,
         their blissdata plugins (blissdata >= 2.5), True for
         :data:`PLUGIN_WRITERS`, ``*`` for all plugins
     :type plugin_writers: :obj:`bool` or :obj:`list` <:obj:`str`>
+    :param stopping: provides if the service is stopped
+    :type stopping: `callable`
     :returns: nexus file object
     :rtype: :obj:`NXSFile`
     """
@@ -662,6 +702,8 @@ def create_nexus_file(scan,
                     vmaps_shape_plugins, vds_plugins,
                     plugin_writers=plugin_writers
                     )
+    # also when the file waits for the plugin writers of another scan
+    nxsfl.stopping = stopping
     # append mode: open the existing file so that its root is available,
     # otherwise create a new file structure
     if not fpath.exists():
@@ -730,6 +772,17 @@ class NXSFile:
         self.__writer_classes = {}
         #: (:obj:`dict` <:obj:`str`, :obj:`int`>) failed reads in a row
         self.__read_failures = {}
+        #: (:obj:`dict` <:obj:`str`, :obj:`float`>) start of the failed
+        #:     reads in a row
+        self.__failure_start = {}
+        #: (:obj:`dict` <:obj:`str`, `any`>) views whose data cannot be
+        #:     read, read again for cursors whose position is not known
+        self.__failed_views = {}
+        #: (:obj:`set` <:obj:`str`>) channels which may miss points
+        self.__missing = set()
+        #: (:obj:`dict` <:obj:`str`, :obj:`str`>) errors of plugin writers
+        #:     which cannot be loaded
+        self.__writer_errors = {}
         #: (:obj:`list` <:obj:`str`>) errors of channels not read any more
         self.__read_errors = []
         #: (:obj:`list` <:obj:`str`>) errors of the plugin streams
@@ -834,7 +887,9 @@ class NXSFile:
         :type opener: `callable`
         """
         path = os.path.realpath(str(self.__fpath))
-        FILE_ACCESS.enter(path, self)
+        FILE_ACCESS.enter(
+            path, self,
+            lambda: self.stopping is not None and self.stopping())
         try:
             self.__mfile = opener()
         except Exception:
@@ -1267,7 +1322,7 @@ class NXSFile:
             if self.broken_plugin_stream(key, stream, skipped):
                 return
             wcls = None if key in self.__native_keys or skipped \
-                else self.plugin_writer(stream, key)
+                else self.plugin_writer(stream, key, report=True)
             if wcls is not None and key in self.__pwriters:
                 # one writer per stream, the other paths are soft links
                 # or virtual datasets
@@ -1407,7 +1462,7 @@ class NXSFile:
                     # no first location, i.e. no soft links to nothing
                     continue
                 first[key] = h5path
-                wcls = self.plugin_writer(stream, key)
+                wcls = self.plugin_writer(stream, key, report=True)
                 if wcls is not None and not self.dataset_exists(h5path) \
                         and self.add_plugin_stream(
                             key, stream, lnxpath, wcls, h5map=attrs or {}):
@@ -1455,7 +1510,7 @@ class NXSFile:
                     first.pop(key)
                     self.__broken_channels.add(key)
 
-    def plugin_writer(self, stream, key=None):
+    def plugin_writer(self, stream, key=None, report=False):
         """ provides the writer class for a stream written by its blissdata
         plugin, i.e. a stream of a plugin which nxsblisswriter does not
         write itself, with ``writer_cls`` (blissdata >= 2.5, h5py)
@@ -1464,13 +1519,46 @@ class NXSFile:
         :type stream: :class:`blissdata.streams.BaseStream`
         :param key: stream name, for one decision and warning per stream
         :type key: :obj:`str`
+        :param report: a writer which cannot be loaded is reported as a
+                       scan error, once, i.e. when the stream is prepared
+        :type report: :obj:`bool`
         :returns: writer class or None
         :rtype: :obj:`type`
         """
         if key is not None:
             if key not in self.__writer_classes:
-                self.__writer_classes[key] = self.plugin_writer(stream)
+                errors = []
+                self.__writer_classes[key] = self.__plugin_writer(
+                    stream, errors)
+                if errors:
+                    self.__writer_errors[key] = errors[0]
+            if report and key in self.__writer_errors:
+                self.plugin_error(
+                    "NXSFile::plugin_writer() - %s is written by "
+                    "nxsblisswriter, the writer of the %s plugin cannot be "
+                    "loaded: %s" % (key, stream_plugin(stream),
+                                    self.__writer_errors.pop(key)))
             return self.__writer_classes[key]
+        errors = []
+        wcls = self.__plugin_writer(stream, errors)
+        if errors:
+            self._streams.warn(
+                "NXSFile::plugin_writer() - the writer of the %s plugin "
+                "cannot be loaded, the stream is written by nxsblisswriter: "
+                "%s" % (stream_plugin(stream), errors[0]))
+        return wcls
+
+    def __plugin_writer(self, stream, errors=None):
+        """ provides the writer class for a stream written by its blissdata
+        plugin
+
+        :param stream: blissdata stream
+        :type stream: :class:`blissdata.streams.BaseStream`
+        :param errors: gets the error if the writer cannot be loaded
+        :type errors: :obj:`list` <:obj:`str`>
+        :returns: writer class or None
+        :rtype: :obj:`type`
+        """
         if not self.__plugin_writers:
             return None
         plugin = stream_plugin(stream)
@@ -1499,7 +1587,8 @@ class NXSFile:
                         plugin, "h5py is not installed" if h5py is None
                         else "blissdata >= 2.5 is not installed"))
             return None
-        return plugin_writer_class(stream, self._streams)
+        # reported when the stream is prepared
+        return plugin_writer_class(stream, errors=errors)
 
     def link_exists(self, h5path):
         """ checks if a link exists at a path, i.e. a dataset, a group, a
@@ -1563,7 +1652,8 @@ class NXSFile:
             target = str(link.target().object_path)
             if not target.startswith("/"):
                 target = "/" + "/".join(nodes[:-1] + [target])
-            return "/" + "/".join(nd for nd in target.split("/") if nd)
+            return posixpath.normpath(
+                "/" + "/".join(nd for nd in target.split("/") if nd))
         except Exception:
             return None
 
@@ -1836,6 +1926,21 @@ class NXSFile:
         """
         return list(self.__plugin_errors)
 
+    @classmethod
+    def link_path(cls, path, target):
+        """ provides the absolute path of a soft link target
+
+        :param path: hdf5 path of the link
+        :type path: :obj:`str`
+        :param target: target of the link, also relative
+        :type target: :obj:`str`
+        :returns: absolute target path
+        :rtype: :obj:`str`
+        """
+        if not target.startswith("/"):
+            target = posixpath.join(posixpath.dirname(path), target)
+        return posixpath.normpath(target)
+
     def remove_dangling_links(self, fl, targets):
         """ removes soft links to not written paths of plugin streams,
         also to items below them
@@ -1852,8 +1957,7 @@ class NXSFile:
                 link = grp.get(name, getlink=True)
                 path = "%s/%s" % (grp.name.rstrip("/"), name)
                 if isinstance(link, h5py.SoftLink):
-                    target = link.path if link.path.startswith("/") \
-                        else "%s/%s" % (grp.name.rstrip("/"), link.path)
+                    target = self.link_path(path, link.path)
                     if any(target == tg or target.startswith(tg + "/")
                            for tg in targets) and fl.get(path) is None:
                         dangling.append(path)
@@ -1948,8 +2052,8 @@ class NXSFile:
             link = fl.get(path, getlink=True)
             # an external link of the writer can be to a file which is not
             # available yet
-            if isinstance(link, h5py.SoftLink) and \
-                    fl.get(link.path, getlink=True) is None:
+            if isinstance(link, h5py.SoftLink) and fl.get(
+                    self.link_path(path, link.path), getlink=True) is None:
                 del fl[path]
                 self._streams.warn(
                     "NXSFile::write_plugin_copy() - %s removed: %s has "
@@ -2227,19 +2331,25 @@ class NXSFile:
         active = set()
         for key, cursor in list(self.__ref_cursors.items()):
             position = None
+            view = None
             try:
                 while True:
                     position = self.cursor_position(cursor)
-                    view = cursor.read(block=False)
+                    view = self.__failed_views.pop(key, None)
+                    if view is None:
+                        view = cursor.read(block=False)
                     if view is None:
                         break
                     self.__refs[key].extend(view.get_data())
+                    view = None
                 self.__read_failures.pop(key, None)
                 active.add(key)
             except EndOfStream:
                 self.__ref_cursors.pop(key)
             except Exception as e:
                 # the same references read again by the next call
+                if position is None and view is not None:
+                    self.__failed_views[key] = view
                 if self.read_failed(key, e, cursor, position):
                     self.__ref_cursors.pop(key)
                 else:
@@ -2252,6 +2362,8 @@ class NXSFile:
         """
         self.read_refs()
         while any(key in self.__read_failures for key in self.__ref_cursors):
+            if self.stopping is not None and self.stopping():
+                break
             time.sleep(REF_RETRY_DELAY)
             self.read_refs()
 
@@ -2470,8 +2582,11 @@ class NXSFile:
             position = self.cursor_position(cursor)
             values = None
             expired = 0
+            val = None
             try:
-                val = cursor.read(timeout=READ_TIMEOUT)
+                val = self.__failed_views.pop(ch["label"], None)
+                if val is None:
+                    val = cursor.read(timeout=READ_TIMEOUT)
                 if val is None:
                     # no new data yet
                     self.__read_failures.pop(ch["label"], None)
@@ -2502,6 +2617,8 @@ class NXSFile:
             except Exception as e:
                 # e.g. a stream of a broken plugin or a short redis error:
                 # the same data read again, the other channels are written
+                if position is None and val is not None:
+                    self.__failed_views[ch["label"]] = val
                 if self.read_failed(ch["label"], e, cursor, position):
                     eos.add(ch["label"])
                 else:
@@ -2653,8 +2770,9 @@ class NXSFile:
     def read_failed(self, label, error, cursor=None, position=None):
         """ handles a failed read of a channel: the same data is read again,
         and the channel not any more after :data:`BROKEN_READS` failures in
-        a row, for a stream of a broken or missing plugin, or if the cursor
-        cannot be moved back, i.e. points would be missing
+        a row during :data:`BROKEN_READ_TIME`, or for a stream of a broken or
+        missing plugin; for a cursor which cannot be moved back, the view is
+        read again, or the channel may miss points
 
         :param label: channel label
         :type label: :obj:`str`
@@ -2669,21 +2787,35 @@ class NXSFile:
         """
         count = self.__read_failures.get(label, 0) + 1
         self.__read_failures[label] = count
+        now = time.monotonic()
+        if count == 1:
+            self.__failure_start[label] = now
+        duration = now - self.__failure_start.get(label, now)
         try:
             kind = getattr(self.__scan.streams.get(label), "kind", None)
         except Exception:
             kind = None
         broken = isinstance(kind, str) and kind in (
             "broken_plugin", "missing_plugin")
-        if position is None:
-            broken = True
-        else:
+        if position is not None:
             for name, value in position.items():
                 setattr(cursor, name, value)
-        if not broken and count < BROKEN_READS:
-            self._streams.warn(
-                "NXSFile::write_scan_points() - %s cannot be read, "
-                "failure %s of %s: %s" % (label, count, BROKEN_READS, error))
+        elif label not in self.__failed_views and label not in self.__missing:
+            # e.g. another blissdata version: the failed data is not read
+            # again
+            self.__missing.add(label)
+            message = "%s may miss points: %s" % (label, error)
+            self._streams.error(
+                "NXSFile::write_scan_points() - %s" % message)
+            self.__read_errors.append(message)
+        if not broken and (count < BROKEN_READS
+                           or duration < BROKEN_READ_TIME):
+            if count <= BROKEN_READS or not count % BROKEN_READS:
+                self._streams.warn(
+                    "NXSFile::write_scan_points() - %s cannot be read, "
+                    "failure %s for %.0f s, not read any more after %s and "
+                    "%s s: %s" % (label, count, duration, BROKEN_READS,
+                                  BROKEN_READ_TIME, error))
             return False
         message = "%s cannot be read, its next data is not written: %s" \
             % (label, error)

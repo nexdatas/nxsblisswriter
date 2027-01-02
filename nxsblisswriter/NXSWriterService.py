@@ -382,7 +382,8 @@ class ScanWriter(threading.Thread):
                 self.__vmaps_shape_plugins,
                 self.__vds_plugins,
                 self.__serialno_from_scan_number,
-                plugin_writers=self.__plugin_writers
+                plugin_writers=self.__plugin_writers,
+                stopping=lambda: self.stopping
             )
 
             if nxsfl is None:
